@@ -1,7 +1,7 @@
 {
   "name": "levanto",
-  "version": "1.5.0",
-  "description": "Set up Levanto in a project (API key, agent skills, a test decision) and run the Sage MCP server.",
+  "version": "1.6.0",
+  "description": "Set up Levanto in a project (API key, agent skills, a test decision), run the Sage MCP server, and check coding agents' tool calls with Sage.",
   "license": "MIT",
   "author": "Levanto",
   "homepage": "https://docs.levanto.ai",
@@ -14,6 +14,8 @@
     "codex",
     "cursor",
     "mcp",
+    "hooks",
+    "guardrails",
     "mcp-server",
     "model-context-protocol"
   ],

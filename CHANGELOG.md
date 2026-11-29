@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0 (2026-11-29)
+
+- `levanto hook`: checks a coding agent's tool calls with Sage before they run, and blocks the ones you didn't ask for. Works as a `PreToolUse` hook in Claude Code (and the Claude Agent SDK), Codex and Goose. Never approves a call on its own; lets calls through with a warning when Sage can't be reached, unless `--fail-closed`.
+- `levanto hook install --agent claude-code|codex|goose` adds the hook to the project's agent config, and updates it when run again.
+
 ## 1.5.0 (2026-11-29)
 
 - MCP: `extract_batch`, the same fields from up to 64 documents (text or text files) in one call.

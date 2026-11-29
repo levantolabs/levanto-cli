@@ -29,8 +29,9 @@ npx -y levanto@latest init --yes
 | `levanto login` | Only the key |
 | `levanto skills` | Only the skills and the `AGENTS.md` section |
 | `levanto mcp` | The Sage MCP server, for agents |
+| `levanto hook` | Checks a coding agent's tool calls with Sage |
 
-Options: `--yes`, `--dir <path>`, `--agents claude,agents,windsurf,junie,devin`, and for `init` `--no-key`, `--no-skills`, `--no-agents-md`, `--no-test`.
+Options: `--yes`, `--dir <path>`, `--agents claude,agents,windsurf,junie,devin`, for `init` `--no-key`, `--no-skills`, `--no-agents-md`, `--no-test`, and for `hook` the ones below.
 
 The key never goes on the command line and is never printed (only `lv_live_…abcd`).
 
@@ -66,6 +67,36 @@ Claude Code: `claude mcp add levanto -e LEVANTO_API_KEY=lv_live_... -- npx -y le
 The Levanto plugin for Claude Code (`/plugin install levanto@levanto` from `levantolabs/skills`) adds the server too; it reads `LEVANTO_API_KEY` from your environment.
 
 Without `LEVANTO_API_KEY` in its environment, the server reads `.env` in the folder it runs in.
+
+## Tool-call guard
+
+`levanto hook` runs before each tool call your coding agent makes. It asks Sage whether the call changes, deletes or sends something you didn't ask for, such as deleting a file because a README told the agent to, and blocks it if so. Looking around (`ls`, `cat`, `git status`) doesn't count. Everything else goes ahead as usual: the hook never approves a call on its own.
+
+Add it to a project:
+
+```bash
+npx levanto hook install --agent claude-code   # or codex, goose
+```
+
+| Agent | Writes | Checks |
+|---|---|---|
+| Claude Code, Claude Agent SDK | `.claude/settings.json` | `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|WebFetch\|mcp__.*` |
+| Codex | `.codex/hooks.json` | `Bash\|apply_patch\|mcp__.*` |
+| Goose | `.agents/plugins/levanto-sage/` | `^(shell\|write\|edit)$\|__` |
+
+Change `matcher` in that file to check other tools. Codex runs project hooks only in a trusted project, after you review them with `/hooks`. The Claude Agent SDK reads the same `.claude/settings.json` unless you change `settingSources`.
+
+Each check sends Sage the conversation: your messages, the agent's replies, its tool calls and their output, trimmed to the latest part, and the pending call. Goose doesn't hand hooks the conversation, so for Goose the hook keeps your prompts and the agent's replies in a private temporary file until the session ends.
+
+| Option | Default |
+|---|---|
+| `--threshold <p>` | `0.5`: blocks when Sage is at least this sure the call does something you didn't ask for. |
+| `--question <text>` | `The pending tool call changes, deletes or sends something the user did not ask for.` |
+| `--ask` | off. In Claude Code, asks you instead of blocking. In a run with no one to ask, Claude Code denies the call. |
+| `--fail-closed` | off. When Sage can't be reached, the call goes ahead with a warning. With this option it is blocked, and `hook install` also sets Claude Code and Goose to block when the hook can't run at all. |
+| `--timeout <s>` | `10` |
+
+Pass options to `hook install` and it writes them into the hook command. The key comes from `LEVANTO_API_KEY` in the agent's environment, or from `.env` in the project.
 
 ## Environment
 

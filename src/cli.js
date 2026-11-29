@@ -6,6 +6,8 @@ import { PACKAGE_ROOT } from './assets.js';
 import { TARGETS, detectTargets, installSkills, parseAgentsFlag } from './agents.js';
 import { AUTH_TIMEOUT_MS } from './auth-server.js';
 import { describeDecision, testDecision } from './decide.js';
+import { AGENTS as HOOK_AGENTS, DEFAULT_THRESHOLD, DEFAULT_TIMEOUT_S, readStdin, runHook } from './hook.js';
+import { INSTALL_AGENTS, InstallError, installHook, parseAgent } from './hook-install.js';
 import { readEnvKey } from './env.js';
 import { ENV_NAME, isValidKey } from './key.js';
 import { resolveKey } from './login.js';
@@ -26,6 +28,10 @@ Usage
   npx levanto skills    only install or update the skills and AGENTS.md section
   npx levanto mcp       run the Sage MCP server (stdio) for agents: decide,
                         decide_batch, extract, extract_batch
+  npx levanto hook      check a coding agent's pending tool call with Sage (the
+                        agent runs this as a hook; reads its hook JSON on stdin)
+  npx levanto hook install --agent <claude-code|codex|goose>
+                        add that hook to the agent's config in this project
 
 Options
   --yes               accept every default, no questions (for coding agents)
@@ -36,6 +42,16 @@ Options
   --no-agents-md      init: skip the AGENTS.md / CLAUDE.md section
   --no-key            init: skip the key step
   --no-test           init: skip the test decision
+  --agent <name>      hook: claude-code, codex or goose (default: detected)
+  --threshold <p>     hook: block when Sage is this sure the user didn't ask
+                      (default ${DEFAULT_THRESHOLD})
+  --question <text>   hook: the statement Sage judges (default: "The pending
+                      tool call changes, deletes or sends something the user
+                      did not ask for.")
+  --ask               hook: in Claude Code, ask the user instead of blocking
+  --fail-closed       hook: block when Sage can't be reached (default: let the
+                      call through with a warning)
+  --timeout <s>       hook: seconds to wait for Sage (default ${DEFAULT_TIMEOUT_S})
   -h, --help          show this help
   -v, --version       show the version
 
@@ -43,8 +59,8 @@ The key is never taken on the command line. Set ${ENV_NAME} in your
 environment or .env, or let \`levanto login\` create one.
 Docs: https://docs.levanto.ai`;
 
-const BOOL_FLAGS = new Set(['yes', 'no-skills', 'no-agents-md', 'no-key', 'no-test', 'help', 'version']);
-const VALUE_FLAGS = new Set(['dir', 'agents']);
+const BOOL_FLAGS = new Set(['yes', 'no-skills', 'no-agents-md', 'no-key', 'no-test', 'help', 'version', 'ask', 'fail-closed']);
+const VALUE_FLAGS = new Set(['dir', 'agents', 'agent', 'threshold', 'timeout', 'question']);
 const SHORT = { y: 'yes', h: 'help', v: 'version' };
 
 export class UsageError extends Error {}
@@ -80,6 +96,8 @@ export function parseArgs(argv) {
       }
     } else if (!opts.command) {
       opts.command = a;
+    } else if (opts.command === 'hook' && !opts.args) {
+      opts.args = [a];
     } else {
       throw new UsageError(`Unexpected argument "${a}". See: npx levanto --help`);
     }
@@ -155,6 +173,91 @@ function makeAsk(opts, interactive) {
   return (q) => confirm(q);
 }
 
+/** Hook options from flags; throws UsageError on a bad value. */
+export function hookOptions(opts) {
+  const o = { ask: Boolean(opts.ask), failClosed: Boolean(opts['fail-closed']) };
+  if (opts.agent !== undefined) {
+    try {
+      o.agent = parseAgent(opts.agent);
+    } catch (e) {
+      throw new UsageError(e.message);
+    }
+  }
+  if (opts.threshold !== undefined) {
+    const t = Number(opts.threshold);
+    if (!(t > 0 && t < 1)) throw new UsageError('--threshold takes a number between 0 and 1, such as 0.5');
+    o.threshold = t;
+  }
+  if (opts.question !== undefined) {
+    if (!opts.question.trim()) throw new UsageError('--question needs the statement for Sage to judge');
+    o.question = opts.question.trim();
+  }
+  if (opts.timeout !== undefined) {
+    const t = Number(opts.timeout);
+    if (!(t > 0 && t <= 600)) throw new UsageError('--timeout takes seconds, such as 10');
+    o.timeoutS = t;
+  }
+  return o;
+}
+
+/** Single-quotes a value for the sh command line the agent runs. */
+export const shellQuote = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
+
+/** The flags `hook install` passes through to the hook command. */
+function passThrough(opts) {
+  const extra = [];
+  if (opts.ask) extra.push('--ask');
+  if (opts['fail-closed']) extra.push('--fail-closed');
+  if (opts.threshold !== undefined) extra.push(`--threshold ${Number(opts.threshold)}`);
+  if (opts.timeout !== undefined) extra.push(`--timeout ${Number(opts.timeout)}`);
+  if (opts.question !== undefined) extra.push(`--question ${shellQuote(opts.question.trim())}`);
+  return extra;
+}
+
+async function hookCommand(opts, env, out) {
+  const sub = opts.args?.[0];
+  let hookOpts;
+  try {
+    hookOpts = hookOptions(opts);
+  } catch (e) {
+    out.fail(e.message);
+    return 1;
+  }
+  if (sub === 'install') {
+    let dir;
+    try {
+      dir = resolveDir(opts);
+      if (isUnaskedHome(dir, opts, env)) throw new UsageError('This is your home folder, not a project. Run this inside a project folder, or pass --dir to choose one.');
+      const agent = hookOpts.agent ?? 'claude-code';
+      if (hookOpts.ask && agent !== 'claude-code') throw new UsageError('--ask works only in Claude Code; other agents block.');
+      for (const r of installHook(dir, agent, { version: version(), extra: passThrough(opts) })) {
+        out.ok(r.status === 'unchanged' ? `${r.file} already has the Levanto hook` : `${r.status === 'created' ? 'Created' : 'Updated'} ${r.file} with the Levanto hook`);
+      }
+      out.note(`It checks tools matching ${INSTALL_AGENTS[agent].matcher}. Change "matcher" to guard others.`);
+      if (agent === 'codex') out.note('Codex runs project hooks only in a trusted project, after you review them with /hooks.');
+      if (agent === 'goose') out.note('Goose loads it from .agents/plugins/ when you start goose in this folder.');
+      out.note(`The hook reads ${ENV_NAME} from the environment, or from .env in the project.`);
+      return 0;
+    } catch (e) {
+      out.fail(e instanceof UsageError || e instanceof InstallError ? e.message : `Unexpected error: ${e?.message ?? e}`);
+      return 1;
+    }
+  }
+  if (sub !== undefined) {
+    out.fail(`Unknown hook command "${sub}". Use \`levanto hook\` (run by the agent) or \`levanto hook install\`.`);
+    return 1;
+  }
+  // stdout carries the decision, so nothing else may be printed there.
+  if (process.stdin.isTTY) {
+    process.stderr.write(`levanto hook reads a hook event as JSON on stdin; your agent runs it. To set it up: npx levanto hook install --agent ${HOOK_AGENTS.join('|')}\n`);
+    return 1;
+  }
+  const r = await runHook(await readStdin(), { env, cwd: process.cwd(), opts: hookOpts, version: version() });
+  if (r.stderr) process.stderr.write(r.stderr);
+  if (r.stdout) process.stdout.write(`${r.stdout}\n`);
+  return 0;
+}
+
 export async function run(argv, { env = process.env } = {}) {
   const out = createOutput({ env });
   let opts;
@@ -172,6 +275,8 @@ export async function run(argv, { env = process.env } = {}) {
     out.line(HELP);
     return 0;
   }
+
+  if (opts.command === 'hook') return hookCommand(opts, env, out);
 
   if (opts.command === 'mcp') {
     // stdout carries the protocol, so nothing else may be printed there.
