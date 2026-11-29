@@ -24,12 +24,14 @@ Usage
   npx levanto init      key, agent skills, AGENTS.md section, one test decision
   npx levanto login     only the key: browser sign-in, saved to .env
   npx levanto skills    only install or update the skills and AGENTS.md section
-  npx levanto mcp       run the Sage MCP server (stdio) for agents: decide, extract
+  npx levanto mcp       run the Sage MCP server (stdio) for agents: decide,
+                        decide_batch, extract, extract_batch
 
 Options
   --yes               accept every default, no questions (for coding agents)
   --dir <path>        project folder (default: current folder)
-  --agents <list>     where to put skills: claude, agents (codex, cursor, copilot...)
+  --agents <list>     where to put skills: claude, agents (codex, cursor, copilot...),
+                      windsurf, junie, devin
   --no-skills         init: skip the skills
   --no-agents-md      init: skip the AGENTS.md / CLAUDE.md section
   --no-key            init: skip the key step

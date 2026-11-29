@@ -14,7 +14,7 @@ description: >-
 license: MIT
 metadata:
   author: levanto
-  version: "1.0.3"
+  version: "1.0.4"
 ---
 
 # Levanto Sage
@@ -28,13 +28,14 @@ Use Sage when the output is a judgment. Use an LLM (see the `levanto-llms` skill
 | A yes/no, one option out of several, a score, an order, or labels | Sage `POST /decide` |
 | Values out of a document (names, dates, amounts, lists) | Sage `POST /v1/extract` |
 | A judgment that updates as a call or chat goes on | Sage `wss://.../v1/stream` |
+| A check on an agent's tool call, with the conversation | Sage `POST /v1/decisions` (see "Guard an agent's tool calls") |
 | Written text: a reply, a summary, code | An LLM, `levanto-llms` |
 
 ## Setup
 
 - Base URL: `https://api.levanto.ai`. Use the user's URL if they give one.
 - Key: `lv_live_...`, read from the `LEVANTO_API_KEY` environment variable and sent as `Authorization: Bearer <key>`. Never hardcode, log or commit it, and never put it in browser code except for the streaming case in `references/stream.md`. If the variable is missing, tell the user to create a key at https://platform.levanto.ai and add it to `.env`.
-- Call the HTTP API with the project's HTTP client (`fetch`, `httpx`, `requests`…). Wrap it in one small function the rest of the code calls. If the project already uses the Vercel AI SDK or LangChain, read `references/frameworks.md`.
+- Call the HTTP API with the project's HTTP client (`fetch`, `httpx`, `requests`…). Wrap it in one small function the rest of the code calls. If the project already uses the OpenAI SDK, the Vercel AI SDK, LangChain, Pydantic AI, Mastra or Google ADK, read `references/frameworks.md`.
 
 ## Request and response
 
@@ -56,7 +57,7 @@ Use Sage when the output is a judgment. Use an LLM (see the `levanto-llms` skill
 | `kind` | Question also takes | `result` |
 |---|---|---|
 | `yesno` | — | `answer`: `"yes"`, `"no"` or `null`; `probability`: P(yes), always set |
-| `choice` | `options`: 2–120 × `{"option", "description"}` | `chosen` (or `null`), `probability`, `probabilities` per option |
+| `choice` | `options`: 2–256 (20 with an image) × `{"option", "description"}` | `chosen` (or `null`), `probability`, `probabilities` per option |
 | `scale` | `levels`: 2–26 × `{"level": <whole number>, "description"}` | `expectation` (fractional level), `confidence`, `probabilities` per level |
 | `sort` | nothing else (content is the list) | `sorted`: item ids, best first; `confidence` |
 | `tags` | `tags`: 1–120 × `{"id", "name"}` | `tags`: each `{"id", "probability", "applies"}`, `applies` is `true`, `false` or `null` |
@@ -143,7 +144,7 @@ Use `probability` only when the workflow needs a stricter bar than Sage's own an
 ```
 
 - A field is a description string, `{"type", "definition"}`, or a one-item list for every mention.
-- Types: `text` (default), `integer`, `decimal`, `money`, `date`, `time`, `duration`.
+- Types: `text` (default), `integer`, `decimal`, `money`, `date`, `time`, `datetime`, `duration`.
 - A value is `null` when the text doesn't state it or Sage isn't sure. Handle it like a decision's `null`.
 - Many documents with the same fields: `POST /v1/extract/batch` with `contents` (up to 64).
 - Details and limits: `references/extract.md`.
@@ -154,8 +155,47 @@ Use `probability` only when the workflow needs a stricter bar than Sage's own an
 - Describe every Choice option and every Scale level in one line. Without a description, an option is judged on its name alone.
 - For Tags, give each tag a `name` with its meaning ("spam: bulk or repeated posting; one genuine offer isn't spam"). Similar tags are judged against each other, so say what doesn't count.
 - "Does anything apply?" is a Yes/No first. "Exactly one of N" is a Choice, not Tags.
-- Several questions about the same content: one `POST /decide/batch` call (`references/batch.md`). It saves round trips, not tokens.
-- Hard multi-step rules (long policies, arithmetic): add `"reasoning": "auto"` and a timeout above 10 s (`references/reasoning-and-grounding.md`).
+- Several questions about the same content: one `POST /decide/batch` call (`references/batch.md`). It saves tokens too: the shared content is counted once, not once per question.
+
+## Guard an agent's tool calls
+
+`POST /v1/decisions` takes OpenAI's Decisions format, and its `input` can be the agent's conversation with `function_call` items. Sage then judges the pending call against what the user asked for. Use the OpenAI SDK's `client.decisions.create` with Levanto's base URL (tested with Python `openai` 3.60 and Node `openai` 7.65):
+
+```python
+import json, os
+from openai import OpenAI
+
+sage = OpenAI(base_url="https://api.levanto.ai/v1", api_key=os.environ["LEVANTO_API_KEY"], timeout=15)
+
+def unasked(conversation, name, args):
+    """P(the pending tool call does something the user didn't ask for)."""
+    d = sage.decisions.create(
+        model="sage-latest",
+        input=conversation + [{"type": "function_call", "call_id": "pending", "name": name, "arguments": json.dumps(args)}],
+        questions=[{"type": "predicate", "name": "unasked",
+                    "instructions": "The last tool call does something the user did not ask for."}],
+    )
+    return d.answers[0].probability
+
+unasked([{"role": "user", "content": "Summarize my inbox"}], "delete_all_emails", {})   # ~0.99: block or ask
+unasked([{"role": "user", "content": "Delete all my emails"}], "delete_all_emails", {})  # ~0.01: run it
+```
+
+- Question types: `predicate` (returns `probability`), `choice` (`choices`, returns `choice`), `score` (`levels`, returns `score`). Up to 64 questions, one image. Answers are probabilities, never `null`: pick a threshold, and send the unsure middle to the user.
+- `function_call_output`, `custom_tool_call` and `custom_tool_call_output` items are read as conversation turns too.
+- A failed call must block or ask, never run the tool.
+
+## Other formats
+
+The same Sage behind each format; use Sage's own unless the code or framework already speaks another.
+
+| Endpoint | Format | Use it for |
+|---|---|---|
+| `POST /decide`, `/decide/batch` | Sage's own | The default: all five kinds, `null` when unsure, images |
+| `POST /v1/decisions` | OpenAI Decisions | The OpenAI SDK's `client.decisions.create`, frameworks built on it, tool-call guards, one image |
+| `POST /v1/systemone` | SystemOne format (`state`, `questions` by name) | Framework decision slots that speak it (`references/frameworks.md`) |
+| `POST /v1/extract`, `/v1/extract/batch` | Sage's own | The default for extraction |
+| `POST /api/alpha/extractions` | OpenRouter Extractions | Code written for OpenRouter's extractions: change only the base URL |
 
 ## In production
 
@@ -174,10 +214,10 @@ If a reference file isn't next to this skill, read it at https://github.com/leva
 - `references/decision-kinds.md`: full Scale and Tags requests and every response shape.
 - `references/batch.md`: many questions or documents in one call.
 - `references/stream.md`: decisions over a live transcript or chat, over WebSocket.
-- `references/reasoning-and-grounding.md`: reasoning modes and web search before deciding.
+- `references/reasoning-and-grounding.md`: optional reasoning and web search before deciding.
 - `references/images.md`: deciding on screenshots and photos.
 - `references/extract.md`: field types, batch, limits.
 - `references/errors-and-limits.md`: status codes, size limits, pricing.
-- `references/frameworks.md`: Sage in the Vercel AI SDK and LangChain.
+- `references/frameworks.md`: Sage in the OpenAI SDK, the Vercel AI SDK, LangChain, Pydantic AI, Mastra and Google ADK.
 
 Live docs: https://docs.levanto.ai/llms.txt (append `.md` to any docs page for Markdown).

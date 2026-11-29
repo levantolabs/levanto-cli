@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 (2026-11-29)
+
+- MCP: `extract_batch`, the same fields from up to 64 documents (text or text files) in one call.
+- MCP: `extract` takes a question string or `[question]` as well as named fields, adds the `datetime` type, returns each value's offsets, and tells absent values from undecided ones (`status`).
+- MCP: `decide_batch` takes sort questions (a document of `items`).
+- MCP: choice takes up to 256 options (20 with an image). Tag instructions and option and level descriptions are optional, as in the API. Sort refuses `content` and `file` instead of dropping them.
+- MCP: every tool declares an `outputSchema`; reasoning is sent as `off` unless asked for; size errors give each tool's own limit.
+- `--agents windsurf,junie,devin` and detection put skills in `.windsurf/skills`, `.junie/skills` and `.devin/skills`, as the `skills` CLI does.
+- `--help` lists all four MCP tools.
+- Bundles skills 1.0.4.
+
 ## 1.4.0 (2026-11-27)
 
 - MCP: `decide_batch`, several documents with their own questions in one call (yes/no, choice, scale, tags), each answer or error in order.

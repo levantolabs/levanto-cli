@@ -17,18 +17,18 @@
 
 | Kind | Field | Min | Max |
 |---|---|---:|---:|
-| choice | `options` | 2 | 120 (20 with an image) |
+| choice | `options` | 2 | 256 (20 with an image) |
 | scale | `levels` | 2 | 26 (distinct whole numbers) |
 | sort | `content.value` items | 2 | 120 |
 | tags | `tags` | 1 | 120 |
 
-A decision request (content, instructions, options and any search results) must fit the plan's context: about 32K tokens, or 128K on Growth. Oversized requests fail; they are never truncated.
+A decision request (content, instructions, options and any search results) must fit the plan's context: 128K tokens on the Growth plan, 32K on the other plans. Extraction takes up to 16K tokens per request on every plan, and a stream session 16K. Oversized requests fail; they are never truncated.
 
 ## Pricing
 
 Each plan includes usage each month. Calls are charged per input token, output token and search at the plan's rates (current rates: https://docs.levanto.ai/pricing.md).
 
-- **Input:** everything Sage reads. A decision counts its content once per question (ten questions on one document count it ten times), once per tag for Tags, once per item for Sort.
+- **Input:** everything Sage reads. Content shared by the questions of one request or one batch group is counted once; each question adds its own instructions and options. Reasoning reads the content again and counts it again.
 - **Output:** what extraction and streaming send back, plus thinking when Sage reasons. A decision's answer is free.
 - **Search:** each grounding search that runs.
-- `meta.usage` reports the tokens. `POST /usage/estimate` (same body as `/decide`) predicts them without running.
+- `meta.usage` reports the tokens (`billed_input_tokens` is what the input rate applies to). `POST /usage/estimate` (same body as `/decide`) predicts them without running.

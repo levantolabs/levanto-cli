@@ -33,7 +33,7 @@ test('detection: Codex / Cursor / Copilot signs -> agents', (t) => {
       mkdirSync(join(p, '..'), { recursive: true });
       writeFileSync(p, '');
     } else mkdirSync(p);
-    assert.deepEqual(detectTargets(d).targets, ['agents'], sign);
+    assert.deepEqual(detectTargets(d).targets, [sign === '.junie' ? 'junie' : 'agents'], sign);
   }
 });
 
@@ -48,6 +48,7 @@ test('--agents parsing with aliases; unknown names rejected', () => {
   assert.deepEqual(parseAgentsFlag('claude,agents'), ['claude', 'agents']);
   assert.deepEqual(parseAgentsFlag('codex, cursor'), ['agents']);
   assert.deepEqual(parseAgentsFlag('Claude-Code'), ['claude']);
+  assert.deepEqual(parseAgentsFlag('windsurf,junie,devin'), ['windsurf', 'junie', 'devin']);
   assert.throws(() => parseAgentsFlag('vim'), /Unknown agent/);
   assert.throws(() => parseAgentsFlag(','), /at least one/);
 });
@@ -90,4 +91,14 @@ test('a foreign folder with a Levanto skill name is left alone', (t) => {
   assert.equal(r.find((x) => x.name === 'levanto-sage').status, 'skipped');
   assert.equal(r.find((x) => x.name === 'levanto-llms').status, 'installed');
   assert.ok(readFileSync(join(foreign, 'SKILL.md'), 'utf8').includes('mine'));
+});
+
+test('Windsurf, Junie and Devin get their own folders, as the skills CLI uses', (t) => {
+  for (const [sign, target, dir] of [['.windsurf', 'windsurf', '.windsurf/skills'], ['.junie', 'junie', '.junie/skills'], ['.devin', 'devin', '.devin/skills']]) {
+    const d = tempDir(t);
+    mkdirSync(join(d, sign));
+    assert.deepEqual(detectTargets(d).targets, [target], sign);
+    installSkills(d, [target]);
+    assert.ok(existsSync(join(d, dir, 'levanto-sage', 'SKILL.md')), dir);
+  }
 });

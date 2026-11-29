@@ -7,10 +7,11 @@
 ```json
 {"type": "start", "questions": [{"id": "agreed", "kind": "yesno", "instructions": "Has the customer agreed to go ahead?"}]}
 {"type": "append", "text": "Customer: OK, 48 months then. Send me the quote.\n"}
+{"type": "evaluate"}
 {"type": "close"}
 ```
 
-- `start`: 1–32 questions in the `/decide/batch` question format, each with an `id`. Optional: `content` (text so far), `reasoning`, `emit` (`changes`, the default, sends a frame only when an answer changes; `all` sends one per update).
+- `start`: 1–32 questions in the `/decide/batch` question format, each with an `id`. Optional: `content` (text so far), `emit` (`changes`, the default, sends a frame only when an answer changes; `all` sends one per update), `reasoning`.
 - `append`: new text only. Text can only be appended. Don't wait for a frame before appending the next piece.
 - Also: `questions` (replace the question set), `evaluate` (force an update), `ping`, `close`.
 
@@ -39,13 +40,16 @@ from websockets.asyncio.client import connect
 async def watch(lines):
     async with connect("wss://api.levanto.ai/v1/stream",
                        additional_headers={"Authorization": f"Bearer {os.environ['LEVANTO_API_KEY']}"}) as ws:
-        await ws.send(json.dumps({"type": "start", "questions": [
+        await ws.send(json.dumps({"type": "start", "emit": "all", "questions": [
             {"id": "escalate", "kind": "yesno", "instructions": "Does the customer ask for a human agent?"}]}))
+        sent = 0
 
         async def feed():
+            nonlocal sent
             for line in lines:                 # in production: each line as it arrives
+                sent += len(line)
                 await ws.send(json.dumps({"type": "append", "text": line}))
-            await ws.send(json.dumps({"type": "close"}))
+            await ws.send(json.dumps({"type": "evaluate"}))   # judge the last line too
 
         feeder = asyncio.create_task(feed())
         async for raw in ws:
@@ -53,8 +57,13 @@ async def watch(lines):
             if frame["type"] == "decision":
                 for qid in frame["changed"]:
                     print(qid, frame["answers"][qid]["result"])
-        await feeder
+                if feeder.done() and frame["chars"] == sent:
+                    break                      # every line has been judged
+        await ws.send(json.dumps({"type": "close"}))
 ```
+
+- `close` ends the session at once: text not yet judged is dropped. Before closing, send `evaluate` and wait for the decision whose `chars` covers all the text.
+- With `emit: "all"`, every update sends a frame, so that last decision always arrives. With the default `changes`, an update that changes no answer sends nothing.
 
 ## Limits and reconnects
 

@@ -34,7 +34,7 @@ All go to `POST /decide`. Every response is `{ "id", "kind", "result", "meta" }`
 
 - `chosen`: the winning option, or `null` when the top two are too close to call. `probability` is then `null` too.
 - `probabilities`: every option in request order; they sum to 1.
-- 2–120 options (20 with an image).
+- 2–256 options (20 with an image).
 
 ## Scale
 

@@ -20,13 +20,15 @@
 
 - A field is a definition string (`""` if the name says it all), `{"type", "definition"}`, or a one-item list (`["an item ordered"]`) for every mention.
 - `extract` can also be a question string, or `["a question"]` for every answer to it.
-- Types: `text` (default), `integer`, `decimal`, `money` (`{amount, currency}`), `date` (`YYYY-MM-DD`), `time` (`HH:MM`, plus the offset when a zone is written), `duration` (ISO 8601, e.g. `P3Y`).
+- Types: `text` (default), `integer`, `decimal`, `money` (`{amount, currency}`), `date` (`YYYY-MM-DD`), `time` (`HH:MM`, plus the offset when a zone is written), `datetime` (ISO 8601, e.g. `2026-10-23T14:00+01:00`), `duration` (ISO 8601, e.g. `P3Y`).
 - Values come only from what the text states. Don't ask for computed values (for "due date = issue date + 30 days", extract both parts and compute in code).
 
 ## Results
 
 - `values[field]` is `null` when the field is absent or too close to call. Treat it like a decision's `null`.
-- `results[field]` adds `text`, `start`/`end` (offsets into `content`), `probability`, and `probabilities` (the candidates, then `null`; they sum to 1). Use it to highlight the source text or to apply a stricter bar.
+- `results[field]` adds `text`, `start`/`end` (offsets into `content`, in Unicode code points), `probability`, and `probabilities` (the candidates, then `null`; they sum to 1). Use it to highlight the source text or to apply a stricter bar.
+- Absent or undecided: when `value` is `null`, `probability` is the chance the text doesn't state it; when that is `null` too, the best candidates were too close to call.
+- `parse_error` appears when the field had candidates but none reads as its type.
 
 ## Batch
 
@@ -34,7 +36,8 @@
 
 ## Limits
 
-- 64 fields. Field names up to 256 characters, no double quotes or line breaks.
-- Content plus definitions up to 16,384 tokens, else `413`: split the document.
+- Up to 256 fields. Past 64, the document is read again, and charged again, for each further 64.
+- Field names up to 256 characters, no double quotes or line breaks, unique ignoring case.
+- Content plus definitions up to 16,384 tokens per request on every plan, else `413`: split the document and send the parts as a batch.
 - `429`: retry after `Retry-After`.
 - Output tokens are charged (the values sent back), so ask only for the fields you need.
