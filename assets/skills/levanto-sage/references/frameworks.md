@@ -21,7 +21,7 @@ const d = await sage.decisions.create({
     { role: 'user', content: 'Summarize my inbox' },
     { type: 'function_call', call_id: 'pending', name: 'delete_all_emails', arguments: '{}' },
   ],
-  questions: [{ type: 'predicate', name: 'unasked', instructions: 'The last tool call does something the user did not ask for.' }],
+  questions: [{ type: 'predicate', name: 'unasked', instructions: 'The pending tool call changes, deletes or sends something the user did not ask for.' }],
 });
 console.log(d.answers[0].probability); // ~0.99: block or ask
 ```
@@ -102,7 +102,7 @@ sage = OpenAIDecisions(model="sage-latest", base_url="https://api.levanto.ai/v1"
 conversation = [HumanMessage("Summarize my inbox"),
                 AIMessage("", tool_calls=[{"id": "c1", "name": "delete_all_emails", "args": {}}])]
 r = sage.invoke({"input": conversation, "questions": {
-    "unasked": Predicate(instructions="The last tool call does something the user did not ask for.")}})
+    "unasked": Predicate(instructions="The pending tool call changes, deletes or sends something the user did not ask for.")}})
 print(r.predicates["unasked"].probability)   # ~0.99: block or ask
 ```
 

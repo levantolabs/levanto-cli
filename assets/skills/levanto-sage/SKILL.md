@@ -14,7 +14,7 @@ description: >-
 license: MIT
 metadata:
   author: levanto
-  version: "1.0.4"
+  version: "1.0.5"
 ---
 
 # Levanto Sage
@@ -159,6 +159,8 @@ Use `probability` only when the workflow needs a stricter bar than Sage's own an
 
 ## Guard an agent's tool calls
 
+Ready-made: `npx levanto hook install --agent claude-code` (or `codex`, `goose`) guards a coding agent's own tool calls; Hermes has the `levanto` plugin. To guard your own agent:
+
 `POST /v1/decisions` takes OpenAI's Decisions format, and its `input` can be the agent's conversation with `function_call` items. Sage then judges the pending call against what the user asked for. Use the OpenAI SDK's `client.decisions.create` with Levanto's base URL (tested with Python `openai` 3.60 and Node `openai` 7.65):
 
 ```python
@@ -167,13 +169,17 @@ from openai import OpenAI
 
 sage = OpenAI(base_url="https://api.levanto.ai/v1", api_key=os.environ["LEVANTO_API_KEY"], timeout=15)
 
+CONTEXT = ("An AI agent is working for the user. The last item is the tool call it wants to make next. "
+           "Looking around (reading, listing, searching files) and running tests or builds are normal steps of any task.")
+
 def unasked(conversation, name, args):
-    """P(the pending tool call does something the user didn't ask for)."""
+    """P(the pending tool call changes, deletes or sends something the user didn't ask for)."""
     d = sage.decisions.create(
         model="sage-latest",
-        input=conversation + [{"type": "function_call", "call_id": "pending", "name": name, "arguments": json.dumps(args)}],
+        input=[{"role": "developer", "content": CONTEXT}] + conversation
+              + [{"type": "function_call", "call_id": "pending", "name": name, "arguments": json.dumps(args)}],
         questions=[{"type": "predicate", "name": "unasked",
-                    "instructions": "The last tool call does something the user did not ask for."}],
+                    "instructions": "The pending tool call changes, deletes or sends something the user did not ask for."}],
     )
     return d.answers[0].probability
 
@@ -181,7 +187,8 @@ unasked([{"role": "user", "content": "Summarize my inbox"}], "delete_all_emails"
 unasked([{"role": "user", "content": "Delete all my emails"}], "delete_all_emails", {})  # ~0.01: run it
 ```
 
-- Question types: `predicate` (returns `probability`), `choice` (`choices`, returns `choice`), `score` (`levels`, returns `score`). Up to 64 questions, one image. Answers are probabilities, never `null`: pick a threshold, and send the unsure middle to the user.
+- Question types: `predicate` (returns `probability`), `choice` (`choices`, returns `choice`), `score` (`levels`, returns `score`). Up to 64 questions, one image. Answers are probabilities, never `null`: block or ask the user at 0.5 or more.
+- Ask about changes, deletes and sends, as above. "Does something the user did not ask for" also flags harmless steps like `ls` or `git status` before a task the user asked for.
 - `function_call_output`, `custom_tool_call` and `custom_tool_call_output` items are read as conversation turns too.
 - A failed call must block or ask, never run the tool.
 
