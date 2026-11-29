@@ -1,11 +1,13 @@
 // `levanto hook install`: adds the Sage guard to an agent's hook config in the
 // project. Idempotent: an existing `levanto hook` entry is replaced, other hooks
 // are kept.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const INSTALL_AGENTS = {
-  'claude-code': { file: '.claude/settings.json', matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__.*' },
+  // Your own settings by default (settings.local.json); --shared writes the team's settings.json.
+  'claude-code': { file: '.claude/settings.local.json', sharedFile: '.claude/settings.json', matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__.*' },
   codex: { file: '.codex/hooks.json', matcher: 'Bash|apply_patch|mcp__.*' },
   goose: { file: '.agents/plugins/levanto-sage/hooks/hooks.json', matcher: '^(shell|write|edit)$|__' },
 };
@@ -73,12 +75,13 @@ function addHooks(config, events) {
  * passed through to the command (e.g. ['--ask']).
  * Returns [{ file, status }] with status 'created' | 'updated' | 'unchanged'.
  */
-export function installHook(dir, agent, { version, extra = [] }) {
+export function installHook(dir, agent, { version, extra = [], shared = false }) {
   const spec = INSTALL_AGENTS[agent];
+  const file = shared && spec.sharedFile ? spec.sharedFile : spec.file;
   // With --fail-closed, a hook that can't even start (npx missing, a crash) blocks too.
   const closed = extra.includes('--fail-closed');
   const command = hookCommand(version, extra);
-  const path = join(dir, spec.file);
+  const path = join(dir, file);
   const before = readJson(path);
   const results = [];
 
@@ -104,6 +107,28 @@ export function installHook(dir, agent, { version, extra = [] }) {
   // Codex has no such setting: a hook that fails there lets the call run.
   if (closed && agent === 'claude-code') handler.onFailure = 'block';
   const value = addHooks(before ?? {}, { PreToolUse: { matcher: spec.matcher, hooks: [handler] } });
-  results.push({ file: spec.file, status: writeJson(path, value, before) });
+  results.push({ file, status: writeJson(path, value, before) });
+  if (file.endsWith('settings.local.json') && gitTracksOrSees(dir, file)) {
+    // Personal settings stay out of git, as Claude Code expects.
+    const gi = join(dir, '.gitignore');
+    const had = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
+    appendFileSync(gi, `${had && !had.endsWith('\n') ? '\n' : ''}${file}\n`);
+    results.push({ file: '.gitignore', status: had ? 'updated' : 'created' });
+  }
   return results;
+}
+
+/** True when `dir` is in a git repo that doesn't already ignore `file`. */
+function gitTracksOrSees(dir, file) {
+  try {
+    execFileSync('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { stdio: 'ignore' });
+  } catch {
+    return false;
+  }
+  try {
+    execFileSync('git', ['-C', dir, 'check-ignore', '-q', file], { stdio: 'ignore' });
+    return false;
+  } catch {
+    return true;
+  }
 }

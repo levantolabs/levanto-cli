@@ -50,6 +50,8 @@ Options
                       did not ask for.")
   --deny              hook: in Claude Code, block instead of asking you (other
                       agents always block)
+  --shared            hook install: in Claude Code, write the team's
+                      .claude/settings.json (default: your own settings.local.json)
   --fail-closed       hook: block when Sage can't be reached (default: let the
                       call through with a warning)
   --timeout <s>       hook: seconds to wait for Sage (default ${DEFAULT_TIMEOUT_S})
@@ -60,7 +62,7 @@ The key is never taken on the command line. Set ${ENV_NAME} in your
 environment or .env, or let \`levanto login\` create one.
 Docs: https://docs.levanto.ai`;
 
-const BOOL_FLAGS = new Set(['yes', 'no-skills', 'no-agents-md', 'no-key', 'no-test', 'help', 'version', 'deny', 'fail-closed']);
+const BOOL_FLAGS = new Set(['yes', 'no-skills', 'no-agents-md', 'no-key', 'no-test', 'help', 'version', 'deny', 'fail-closed', 'shared']);
 const VALUE_FLAGS = new Set(['dir', 'agents', 'agent', 'threshold', 'timeout', 'question']);
 const SHORT = { y: 'yes', h: 'help', v: 'version' };
 
@@ -230,7 +232,7 @@ async function hookCommand(opts, env, out) {
       dir = resolveDir(opts);
       if (isUnaskedHome(dir, opts, env)) throw new UsageError('This is your home folder, not a project. Run this inside a project folder, or pass --dir to choose one.');
       const agent = hookOpts.agent ?? 'claude-code';
-      for (const r of installHook(dir, agent, { version: version(), extra: passThrough(opts) })) {
+      for (const r of installHook(dir, agent, { version: version(), extra: passThrough(opts), shared: Boolean(opts.shared) })) {
         out.ok(r.status === 'unchanged' ? `${r.file} already has the Levanto hook` : `${r.status === 'created' ? 'Created' : 'Updated'} ${r.file} with the Levanto hook`);
       }
       out.note(`It checks tools matching ${INSTALL_AGENTS[agent].matcher}. Change "matcher" to guard others.`);

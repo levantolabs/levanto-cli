@@ -80,11 +80,11 @@ npx levanto hook install --agent claude-code   # or codex, goose
 
 | Agent | Writes | Checks |
 |---|---|---|
-| Claude Code, Claude Agent SDK | `.claude/settings.json` | `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|WebFetch\|mcp__.*` |
+| Claude Code, Claude Agent SDK | `.claude/settings.local.json` (yours; `--shared` writes the team's `.claude/settings.json`) | `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|WebFetch\|mcp__.*` |
 | Codex | `.codex/hooks.json` | `Bash\|apply_patch\|mcp__.*` |
 | Goose | `.agents/plugins/levanto-sage/` | `^(shell\|write\|edit)$\|__` |
 
-Change `matcher` in that file to check other tools. Codex runs project hooks only in a trusted project, after you review them with `/hooks`. The Claude Agent SDK reads the same `.claude/settings.json` unless you change `settingSources`.
+Change `matcher` in that file to check other tools. Codex runs project hooks only in a trusted project, after you review them with `/hooks`. The Claude Agent SDK reads the same files unless you change `settingSources`. In a git repo, the installer adds `.claude/settings.local.json` to `.gitignore` if git doesn't already ignore it.
 
 Each check sends Sage the conversation: your messages, the agent's replies, its tool calls and their output, trimmed to the latest part, and the pending call. Goose doesn't hand hooks the conversation, so for Goose the hook keeps your prompts and the agent's replies in a private temporary file until the session ends.
 

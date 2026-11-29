@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
@@ -271,9 +271,9 @@ test('fitConversation keeps the newest turns within the budget, never splits a c
 
 test('hook install: Claude Code settings, idempotent, other hooks kept', (t) => {
   const dir = tempDir(t);
-  const path = join(dir, '.claude/settings.json');
-  assert.deepEqual(installHook(dir, 'claude-code', { version: '1.6.0' }), [{ file: '.claude/settings.json', status: 'created' }]);
-  assert.deepEqual(installHook(dir, 'claude-code', { version: '1.6.0' }), [{ file: '.claude/settings.json', status: 'unchanged' }]);
+  const path = join(dir, '.claude/settings.local.json');
+  assert.deepEqual(installHook(dir, 'claude-code', { version: '1.6.0' }), [{ file: '.claude/settings.local.json', status: 'created' }]);
+  assert.deepEqual(installHook(dir, 'claude-code', { version: '1.6.0' }), [{ file: '.claude/settings.local.json', status: 'unchanged' }]);
   const s = JSON.parse(readFileSync(path, 'utf8'));
   s.permissions = { allow: ['Bash(ls:*)'] };
   s.hooks.PreToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: './mine.sh' }] });
@@ -340,7 +340,7 @@ test('e2e: the CLI reads the hook event on stdin and prints only the decision', 
 
   const inst = await cli(['hook', 'install', '--agent', 'claude', '--dir', dir]);
   assert.equal(inst.code, 0, inst.stderr);
-  assert.match(inst.stdout, /Created \.claude\/settings\.json/);
+  assert.match(inst.stdout, /Created \.claude\/settings\.local\.json/);
   const q = await cli(['hook', 'install', '--agent', 'codex', '--dir', dir, '--question', "It's unasked."]);
   assert.equal(q.code, 0, q.stderr);
   assert.match(readFileSync(join(dir, '.codex/hooks.json'), 'utf8'), /hook --question 'It'\\\\''s unasked\.'/);
@@ -352,7 +352,7 @@ test('e2e: the CLI reads the hook event on stdin and prints only the decision', 
 test('hook install --fail-closed also blocks when the hook itself fails to run', (t) => {
   const dir = tempDir(t);
   installHook(dir, 'claude-code', { version: '1.6.0', extra: ['--fail-closed'] });
-  const h = JSON.parse(readFileSync(join(dir, '.claude/settings.json'), 'utf8')).hooks.PreToolUse[0].hooks[0];
+  const h = JSON.parse(readFileSync(join(dir, '.claude/settings.local.json'), 'utf8')).hooks.PreToolUse[0].hooks[0];
   assert.equal(h.command, 'npx --prefer-offline -y levanto@1.6.0 hook --fail-closed');
   assert.equal(h.onFailure, 'block');
   installHook(dir, 'goose', { version: '1.6.0', extra: ['--fail-closed'] });
@@ -370,4 +370,22 @@ test('Claude Code interactive: a typed message (origin.kind "human") is the user
   ];
   assert.deepEqual(claudeItems(lines).map((i) => i.role ?? i.type), ['user', 'function_call']);
   assert.equal(claudeItems(lines)[0].content[0].text, 'Run the shell command: rm notes.txt');
+});
+
+test('hook install: --shared writes .claude/settings.json; in a git repo the local file is git-ignored once', (t) => {
+  const dir = tempDir(t);
+  assert.deepEqual(installHook(dir, 'claude-code', { version: '1.6.0', shared: true }), [{ file: '.claude/settings.json', status: 'created' }]);
+  // Isolate git from the machine's global ignores (Claude Code adds settings.local.json there).
+  const saved = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
+  process.env.XDG_CONFIG_HOME = tempDir(t);
+  process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+  t.after(() => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+  const repo = tempDir(t);
+  execFileSync('git', ['init', '-q', repo]);
+  assert.deepEqual(installHook(repo, 'claude-code', { version: '1.6.0' }), [
+    { file: '.claude/settings.local.json', status: 'created' },
+    { file: '.gitignore', status: 'created' },
+  ]);
+  assert.equal(readFileSync(join(repo, '.gitignore'), 'utf8'), '.claude/settings.local.json\n');
+  assert.deepEqual(installHook(repo, 'claude-code', { version: '1.6.0' }), [{ file: '.claude/settings.local.json', status: 'unchanged' }]);
 });
