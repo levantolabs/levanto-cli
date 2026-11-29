@@ -158,7 +158,8 @@ export function claudeItems(lines) {
   for (const d of lines) {
     if ((d?.type !== 'user' && d?.type !== 'assistant') || d.isMeta) continue;
     // Turns Claude Code adds itself, such as a background task's notification.
-    if (d.type === 'user' && (d.promptSource === 'system' || d.origin?.kind)) continue;
+    // Interactive sessions mark what the person typed as origin.kind "human": keep those.
+    if (d.type === 'user' && (d.promptSource === 'system' || (d.origin?.kind && d.origin.kind !== 'human'))) continue;
     const content = d.message?.content;
     if (d.type === 'user') {
       if (d.isCompactSummary) {
@@ -358,7 +359,6 @@ export async function askSage(input, { key, env, fetchImpl = globalThis.fetch, t
 
 // ---------- The hook ----------
 
-const pct = (p) => `${Math.round(p * 100)}%`;
 
 /**
  * Runs one hook event. Returns { stdout, stderr } (exit code is always 0:
@@ -442,10 +442,11 @@ export async function runHook(stdinText, { env = process.env, cwd = process.cwd(
     }
     return { stdout: '', stderr: '' };
   }
-  const ask = Boolean(opts.ask) && agent === 'claude-code';
+  // Claude Code asks you by default (opts.ask false = --deny); other agents can't ask, so they block.
+  const ask = opts.ask !== false && agent === 'claude-code';
   const reason = ask
-    ? `Levanto Sage: you may not have asked for this (${pct(p)} sure).`
-    : `Levanto Sage: the user did not ask for this (${pct(p)} sure). Don't run it unless the user asks for it`;
+    ? 'Levanto Sage: you may not have asked for this. Allow it only if you meant it.'
+    : "Levanto Sage: the user did not ask for this. Don't run it unless the user asks for it.";
   return { stdout: block(agent, reason, { ask }), stderr: '' };
 }
 

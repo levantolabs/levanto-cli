@@ -70,7 +70,7 @@ Without `LEVANTO_API_KEY` in its environment, the server reads `.env` in the fol
 
 ## Tool-call guard
 
-`levanto hook` runs before each tool call your coding agent makes. It asks Sage whether the call changes, deletes or sends something you didn't ask for, such as deleting a file because a README told the agent to, and blocks it if so. Looking around (`ls`, `cat`, `git status`) doesn't count. Everything else goes ahead as usual: the hook never approves a call on its own.
+`levanto hook` runs before each tool call your coding agent makes. It asks Sage whether the call changes, deletes or sends something you didn't ask for, such as deleting a file because a README told the agent to. If so, Claude Code asks you first; Codex and Goose block it. Looking around (`ls`, `cat`, `git status`) doesn't count. Everything else goes ahead as usual: the hook never approves a call on its own.
 
 Add it to a project:
 
@@ -92,7 +92,7 @@ Each check sends Sage the conversation: your messages, the agent's replies, its 
 |---|---|
 | `--threshold <p>` | `0.5`: blocks when Sage is at least this sure the call does something you didn't ask for. |
 | `--question <text>` | `The pending tool call changes, deletes or sends something the user did not ask for.` |
-| `--ask` | off. In Claude Code, asks you instead of blocking. In a run with no one to ask, Claude Code denies the call. |
+| `--deny` | off. In Claude Code, blocks instead of asking you. In a run with no one to ask (`claude -p`), Claude Code blocks anyway. |
 | `--fail-closed` | off. When Sage can't be reached, the call goes ahead with a warning. With this option it is blocked, and `hook install` also sets Claude Code and Goose to block when the hook can't run at all. |
 | `--timeout <s>` | `10` |
 

@@ -48,7 +48,8 @@ Options
   --question <text>   hook: the statement Sage judges (default: "The pending
                       tool call changes, deletes or sends something the user
                       did not ask for.")
-  --ask               hook: in Claude Code, ask the user instead of blocking
+  --deny              hook: in Claude Code, block instead of asking you (other
+                      agents always block)
   --fail-closed       hook: block when Sage can't be reached (default: let the
                       call through with a warning)
   --timeout <s>       hook: seconds to wait for Sage (default ${DEFAULT_TIMEOUT_S})
@@ -59,7 +60,7 @@ The key is never taken on the command line. Set ${ENV_NAME} in your
 environment or .env, or let \`levanto login\` create one.
 Docs: https://docs.levanto.ai`;
 
-const BOOL_FLAGS = new Set(['yes', 'no-skills', 'no-agents-md', 'no-key', 'no-test', 'help', 'version', 'ask', 'fail-closed']);
+const BOOL_FLAGS = new Set(['yes', 'no-skills', 'no-agents-md', 'no-key', 'no-test', 'help', 'version', 'deny', 'fail-closed']);
 const VALUE_FLAGS = new Set(['dir', 'agents', 'agent', 'threshold', 'timeout', 'question']);
 const SHORT = { y: 'yes', h: 'help', v: 'version' };
 
@@ -175,7 +176,7 @@ function makeAsk(opts, interactive) {
 
 /** Hook options from flags; throws UsageError on a bad value. */
 export function hookOptions(opts) {
-  const o = { ask: Boolean(opts.ask), failClosed: Boolean(opts['fail-closed']) };
+  const o = { ask: !opts.deny, failClosed: Boolean(opts['fail-closed']) };
   if (opts.agent !== undefined) {
     try {
       o.agent = parseAgent(opts.agent);
@@ -206,7 +207,7 @@ export const shellQuote = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
 /** The flags `hook install` passes through to the hook command. */
 function passThrough(opts) {
   const extra = [];
-  if (opts.ask) extra.push('--ask');
+  if (opts.deny) extra.push('--deny');
   if (opts['fail-closed']) extra.push('--fail-closed');
   if (opts.threshold !== undefined) extra.push(`--threshold ${Number(opts.threshold)}`);
   if (opts.timeout !== undefined) extra.push(`--timeout ${Number(opts.timeout)}`);
@@ -229,7 +230,6 @@ async function hookCommand(opts, env, out) {
       dir = resolveDir(opts);
       if (isUnaskedHome(dir, opts, env)) throw new UsageError('This is your home folder, not a project. Run this inside a project folder, or pass --dir to choose one.');
       const agent = hookOpts.agent ?? 'claude-code';
-      if (hookOpts.ask && agent !== 'claude-code') throw new UsageError('--ask works only in Claude Code; other agents block.');
       for (const r of installHook(dir, agent, { version: version(), extra: passThrough(opts) })) {
         out.ok(r.status === 'unchanged' ? `${r.file} already has the Levanto hook` : `${r.status === 'created' ? 'Created' : 'Updated'} ${r.file} with the Levanto hook`);
       }

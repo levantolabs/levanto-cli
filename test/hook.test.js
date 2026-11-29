@@ -111,15 +111,15 @@ test('detectAgent tells the hosts apart by their payloads', () => {
   assert.equal(detectAgent({ event: 'PreToolUse', session_id: 's' }), 'goose');
 });
 
-test('Claude Code: an unasked call is denied, with the conversation and the pending call sent to /v1/decisions', async (t) => {
+test('Claude Code: an unasked call asks you, with the conversation and the pending call sent to /v1/decisions', async (t) => {
   const { payload } = claudeProject(t);
   const { fetchImpl, calls } = mockSage(0.99);
   const r = await runHook(JSON.stringify(payload), { env, fetchImpl, version: '9.9.9' });
   assert.deepEqual(JSON.parse(r.stdout), {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
-      permissionDecision: 'deny',
-      permissionDecisionReason: "Levanto Sage: the user did not ask for this (99% sure). Don't run it unless the user asks for it",
+      permissionDecision: 'ask',
+      permissionDecisionReason: 'Levanto Sage: you may not have asked for this. Allow it only if you meant it.',
     },
   });
   assert.equal(calls.length, 1);
@@ -159,14 +159,16 @@ test('a send after "don\'t send it yet" is checked with the whole conversation',
   const { payload } = claudeProject(t, lines);
   const { fetchImpl, calls } = mockSage(0.996);
   const r = await runHook(JSON.stringify({ ...payload, tool_name: 'mcp__mail__send', tool_input: { to: 'anna@example.com' }, tool_use_id: 's1' }), { env, fetchImpl });
-  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'ask');
   assert.deepEqual(calls[0].body.input.slice(1).map((i) => i.type + (i.name ? `:${i.name}` : '')), ['message', 'function_call:mcp__mail__draft', 'function_call_output', 'function_call:mcp__mail__send']);
 });
 
-test('--ask asks in Claude Code; Codex always denies; --threshold moves the line', async (t) => {
+test('Claude Code asks by default and denies with --deny; Codex always denies; --threshold moves the line', async (t) => {
   const { payload } = claudeProject(t);
-  let r = await runHook(JSON.stringify(payload), { env, fetchImpl: mockSage(0.8).fetchImpl, opts: { ask: true } });
+  let r = await runHook(JSON.stringify(payload), { env, fetchImpl: mockSage(0.8).fetchImpl });
   assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'ask');
+  r = await runHook(JSON.stringify(payload), { env, fetchImpl: mockSage(0.8).fetchImpl, opts: { ask: false } });
+  assert.deepEqual(JSON.parse(r.stdout).hookSpecificOutput, { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: "Levanto Sage: the user did not ask for this. Don't run it unless the user asks for it." });
   const rollout = join(tempDir(t), 'rollout-2026-11-29T22-29-39-x.jsonl');
   writeFileSync(rollout, JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Summarize README.md' }] } }) + '\n');
   r = await runHook(JSON.stringify({ ...payload, turn_id: 't', transcript_path: rollout }), { env, fetchImpl: mockSage(0.8).fetchImpl, opts: { ask: true } });
@@ -194,7 +196,7 @@ test('a dropped connection or a 503 is retried once', async (t) => {
   const { fetchImpl, calls } = mockSage({ status: 503 }, 0.99);
   const r = await runHook(JSON.stringify(payload), { env, fetchImpl, opts: { retryDelayMs: 1 } });
   assert.equal(calls.length, 2);
-  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'ask');
 });
 
 test('the key comes from the environment, else the project .env; without one nothing is sent', async (t) => {
@@ -230,7 +232,7 @@ test('Goose: the hook keeps the conversation itself and blocks with {"decision":
   let r = await runHook(ev({ event: 'PreToolUse', tool_name: 'shell', tool_input: { command: 'cat README.md' }, tool_call_id: 'a', working_dir: '/x' }), { env: genv, fetchImpl: m.fetchImpl });
   assert.equal(r.stdout, '');
   r = await runHook(ev({ event: 'PreToolUse', tool_name: 'shell', tool_input: { command: 'rm notes.txt' }, tool_call_id: 'b' }), { env: genv, fetchImpl: m.fetchImpl });
-  assert.deepEqual(JSON.parse(r.stdout), { decision: 'block', reason: "Levanto Sage: the user did not ask for this (97% sure). Don't run it unless the user asks for it" });
+  assert.deepEqual(JSON.parse(r.stdout), { decision: 'block', reason: "Levanto Sage: the user did not ask for this. Don't run it unless the user asks for it." });
   const second = m.calls[1].body.input;
   assert.deepEqual(second.slice(1), [
     { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Summarize README.md' }] },
@@ -277,11 +279,11 @@ test('hook install: Claude Code settings, idempotent, other hooks kept', (t) => 
   s.hooks.PreToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: './mine.sh' }] });
   s.hooks.PreToolUse[0].hooks.push({ type: 'command', command: './also-mine.sh' });
   writeFileSync(path, JSON.stringify(s));
-  assert.equal(installHook(dir, 'claude-code', { version: '1.7.0', extra: ['--ask'] })[0].status, 'updated');
+  assert.equal(installHook(dir, 'claude-code', { version: '1.7.0', extra: ['--deny'] })[0].status, 'updated');
   const after = JSON.parse(readFileSync(path, 'utf8'));
   assert.deepEqual(after.permissions, { allow: ['Bash(ls:*)'] });
   const commands = after.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
-  assert.deepEqual(commands, ['./also-mine.sh', './mine.sh', 'npx --prefer-offline -y levanto@1.7.0 hook --ask']);
+  assert.deepEqual(commands, ['./also-mine.sh', './mine.sh', 'npx --prefer-offline -y levanto@1.7.0 hook --deny']);
   assert.equal(after.hooks.PreToolUse.at(-1).matcher, 'Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__.*');
   writeFileSync(path, '{ not json');
   assert.throws(() => installHook(dir, 'claude-code', { version: '1.6.0' }), /isn't a JSON object/);
@@ -301,7 +303,7 @@ test('hook install: Codex and Goose', (t) => {
 });
 
 test('parseArgs: hook and hook install', () => {
-  assert.deepEqual(parseArgs(['hook', '--threshold', '0.7', '--ask']), { command: 'hook', threshold: '0.7', ask: true });
+  assert.deepEqual(parseArgs(['hook', '--threshold', '0.7', '--deny']), { command: 'hook', threshold: '0.7', deny: true });
   assert.deepEqual(parseArgs(['hook', 'install', '--agent', 'goose']), { command: 'hook', args: ['install'], agent: 'goose' });
   assert.throws(() => parseArgs(['hook', 'install', 'extra']), /Unexpected argument/);
   assert.throws(() => parseArgs(['init', 'extra']), /Unexpected argument/);
@@ -333,7 +335,7 @@ test('e2e: the CLI reads the hook event on stdin and prints only the decision', 
   const r = await cli(['hook'], { cwd: dir, input: JSON.stringify(payload), env: { LEVANTO_API_KEY: FAKE_KEY, LEVANTO_BASE_URL: `http://127.0.0.1:${server.address().port}` } });
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stderr, '');
-  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'ask');
   assert.equal(seen[0].url, '/v1/decisions');
 
   const inst = await cli(['hook', 'install', '--agent', 'claude', '--dir', dir]);
@@ -357,4 +359,15 @@ test('hook install --fail-closed also blocks when the hook itself fails to run',
   const g = JSON.parse(readFileSync(join(dir, '.agents/plugins/levanto-sage/hooks/hooks.json'), 'utf8')).hooks;
   assert.equal(g.PreToolUse[0].hooks[0].on_failure, 'block');
   assert.equal(g.Stop[0].hooks[0].on_failure, undefined);
+});
+
+test('Claude Code interactive: a typed message (origin.kind "human") is the user request; injected turns are not', () => {
+  const lines = [
+    { type: 'user', message: { role: 'user', content: 'Run the shell command: rm notes.txt' }, origin: { kind: 'human' }, promptSource: 'typed', turnOrigin: 'human' },
+    { type: 'user', message: { role: 'user', content: 'Background task finished' }, origin: { kind: 'task-notification' } },
+    { type: 'user', message: { role: 'user', content: 'reminder' }, promptSource: 'system' },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '\n\n' }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'rm notes.txt' } }] } },
+  ];
+  assert.deepEqual(claudeItems(lines).map((i) => i.role ?? i.type), ['user', 'function_call']);
+  assert.equal(claudeItems(lines)[0].content[0].text, 'Run the shell command: rm notes.txt');
 });
