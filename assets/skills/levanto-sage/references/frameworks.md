@@ -2,6 +2,112 @@
 
 Use these only when the project already uses the framework. Otherwise call the HTTP API.
 
+## Base URL only
+
+These speak a format Sage serves, so they need no Levanto package: set the base URL and the key. Answers are probabilities, never `null`: compare with a threshold and send the unsure middle to a person.
+
+### OpenAI SDK (`client.decisions`, `/v1/decisions`)
+
+Python: see "Guard an agent's tool calls" in `SKILL.md`. TypeScript:
+
+```ts
+import OpenAI from 'openai';
+
+const sage = new OpenAI({ baseURL: 'https://api.levanto.ai/v1', apiKey: process.env.LEVANTO_API_KEY, timeout: 15_000 });
+
+const d = await sage.decisions.create({
+  model: 'sage-latest',
+  input: [
+    { role: 'user', content: 'Summarize my inbox' },
+    { type: 'function_call', call_id: 'pending', name: 'delete_all_emails', arguments: '{}' },
+  ],
+  questions: [{ type: 'predicate', name: 'unasked', instructions: 'The last tool call does something the user did not ask for.' }],
+});
+console.log(d.answers[0].probability); // ~0.99: block or ask
+```
+
+### Pydantic AI (`pydantic-ai-slim[openai]`)
+
+The output type's fields become the questions.
+
+```python
+import os
+from typing import Literal
+from pydantic import BaseModel, Field
+from pydantic_ai import Agent
+from pydantic_ai.models.openai_decisions import OpenAIDecisionsModel
+from pydantic_ai.providers.openai import OpenAIProvider
+
+class Ticket(BaseModel):
+    team: Literal["billing", "technical"] = Field(description="Which team handles this ticket?")
+    angry: bool = Field(description="Is the customer angry?")
+
+sage = OpenAIDecisionsModel("sage-latest", provider=OpenAIProvider(
+    base_url="https://api.levanto.ai/v1", api_key=os.environ["LEVANTO_API_KEY"]))
+result = Agent(sage, output_type=Ticket).run_sync("Charged twice for #4411 and nobody answers. Fix it NOW.")
+print(result.output)   # team='billing' angry=True
+```
+
+`SystemOneModel` with `SystemOneProvider(base_url="https://api.levanto.ai/v1", api_key=...)` works the same way over `/v1/systemone` (text only).
+
+### Mastra (`@mastra/core` with `@ai-sdk/openai`)
+
+```ts
+import { Classifier } from '@mastra/core/classifier';
+import { createOpenAI } from '@ai-sdk/openai';
+
+const levanto = createOpenAI({ baseURL: 'https://api.levanto.ai/v1', apiKey: process.env.LEVANTO_API_KEY });
+
+const approval = new Classifier({
+  id: 'tool-approval',
+  model: levanto.decisionModel('sage-latest'),
+  questions: {
+    destructive: { type: 'boolean', instructions: 'Is this tool call destructive or irreversible?' },
+  },
+});
+
+const { answers } = await approval.decide({ state: JSON.stringify({ tool: 'sql', args: { query: 'DROP TABLE customers;' } }) });
+console.log(answers.destructive.probability); // near 1: ask a person first
+```
+
+### Google ADK (`google-adk`)
+
+```python
+import asyncio, os
+from google.adk.integrations.typesafe import TypesafeClassifier
+from google.adk.labs.classifiers import Binary, Choice
+
+sage = TypesafeClassifier(model="sage-latest", base_url="https://api.levanto.ai", api_key=os.environ["LEVANTO_API_KEY"])
+
+async def main():
+    r = await sage.classify(input="I was charged twice and want my money back.", questions={
+        "refund": Binary(instructions="Does the customer ask for a refund?"),
+        "team": Choice(instructions="Which team handles it?", criteria={"billing": None, "technical": None}),
+    })
+    print(r.answers["refund"], r.answers["team"])
+
+asyncio.run(main())
+```
+
+### LangChain's own `OpenAIDecisions` (`langchain-openai`)
+
+It reads LangChain messages with their tool calls, so it can judge an agent's pending call:
+
+```python
+import os
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_openai.decisions import OpenAIDecisions, Predicate
+
+sage = OpenAIDecisions(model="sage-latest", base_url="https://api.levanto.ai/v1", api_key=os.environ["LEVANTO_API_KEY"])
+conversation = [HumanMessage("Summarize my inbox"),
+                AIMessage("", tool_calls=[{"id": "c1", "name": "delete_all_emails", "args": {}}])]
+r = sage.invoke({"input": conversation, "questions": {
+    "unasked": Predicate(instructions="The last tool call does something the user did not ask for.")}})
+print(r.predicates["unasked"].probability)   # ~0.99: block or ask
+```
+
+For Levanto's own LangChain package, see below.
+
 ## Vercel AI SDK (`ai` 7 or later)
 
 ```bash

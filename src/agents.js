@@ -1,7 +1,11 @@
-// Which coding agents a project uses, and where their skills go.
-//   claude -> .claude/skills/<name>/   (Claude Code)
-//   agents -> .agents/skills/<name>/   (Codex, Cursor, Copilot, Antigravity,
-//                                        opencode, Junie, Devin, Kilo, ...)
+// Which coding agents a project uses, and where their skills go. The folders
+// match the `skills` CLI (npx skills add):
+//   claude   -> .claude/skills/<name>/   (Claude Code)
+//   agents   -> .agents/skills/<name>/   (Codex, Cursor, Copilot, Antigravity,
+//                                          opencode, Kilo, Gemini CLI, ...)
+//   windsurf -> .windsurf/skills/<name>/
+//   junie    -> .junie/skills/<name>/
+//   devin    -> .devin/skills/<name>/   (Devin for Terminal)
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { SKILLS_DIR, bundledSkillNames, listFiles } from './assets.js';
@@ -9,6 +13,9 @@ import { SKILLS_DIR, bundledSkillNames, listFiles } from './assets.js';
 export const TARGETS = {
   claude: { label: 'Claude Code', dir: '.claude/skills' },
   agents: { label: 'Codex, Cursor, Copilot and others', dir: '.agents/skills' },
+  windsurf: { label: 'Windsurf', dir: '.windsurf/skills' },
+  junie: { label: 'Junie', dir: '.junie/skills' },
+  devin: { label: 'Devin', dir: '.devin/skills' },
 };
 
 const CLAUDE_SIGNS = ['.claude', 'CLAUDE.md'];
@@ -24,12 +31,11 @@ const AGENTS_SIGNS = [
   '.antigravity',
   '.opencode',
   'opencode.json',
-  '.junie',
-  '.devin',
   '.kilocode',
-  '.windsurf',
   'GEMINI.md',
 ];
+// Agents with their own skills folder, found by their config folder.
+const OWN_SIGNS = { windsurf: ['.windsurf'], junie: ['.junie'], devin: ['.devin'] };
 
 const ALIASES = {
   claude: 'claude',
@@ -41,11 +47,11 @@ const ALIASES = {
   copilot: 'agents',
   antigravity: 'agents',
   opencode: 'agents',
-  junie: 'agents',
-  devin: 'agents',
+  junie: 'junie',
+  devin: 'devin',
   kilo: 'agents',
   gemini: 'agents',
-  windsurf: 'agents',
+  windsurf: 'windsurf',
 };
 
 /** Targets for the agents found in <dir>; both when none is found. */
@@ -53,6 +59,7 @@ export function detectTargets(dir) {
   const found = [];
   if (CLAUDE_SIGNS.some((p) => existsSync(join(dir, p)))) found.push('claude');
   if (AGENTS_SIGNS.some((p) => existsSync(join(dir, p)))) found.push('agents');
+  for (const [target, signs] of Object.entries(OWN_SIGNS)) if (signs.some((p) => existsSync(join(dir, p)))) found.push(target);
   return { targets: found.length ? found : ['agents', 'claude'], detected: found.length > 0 };
 }
 
@@ -63,7 +70,7 @@ export function parseAgentsFlag(value) {
     const name = raw.trim().toLowerCase();
     if (!name) continue;
     const t = ALIASES[name];
-    if (!t) throw new Error(`Unknown agent "${raw.trim()}". Use: claude, agents (or codex, cursor, copilot, ...).`);
+    if (!t) throw new Error(`Unknown agent "${raw.trim()}". Use: claude, agents (or codex, cursor, copilot, ...), windsurf, junie, devin.`);
     out.add(t);
   }
   if (out.size === 0) throw new Error('--agents needs at least one name, e.g. --agents claude,agents');

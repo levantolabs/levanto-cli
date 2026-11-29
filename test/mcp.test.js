@@ -24,7 +24,7 @@ function mockFetch(...replies) {
 const ctx = (fetchImpl, env = { LEVANTO_API_KEY: FAKE_KEY }, cwd = '/nonexistent') => ({ env, cwd, version: '9.9.9', fetchImpl, retryDelayMs: 1 });
 const call = (name, args, id = 1) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
 
-test('initialize negotiates the protocol version and lists two tools', async () => {
+test('initialize negotiates the protocol version and lists four tools with output schemas', async () => {
   const init = await handleMessage({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } }, ctx());
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal(init.result.serverInfo.version, '9.9.9');
@@ -33,8 +33,11 @@ test('initialize negotiates the protocol version and lists two tools', async () 
   assert.equal(newer.result.protocolVersion, PROTOCOL_VERSIONS[0]);
 
   const list = await handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, ctx());
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['decide', 'decide_batch', 'extract']);
-  for (const t of list.result.tools) assert.equal(t.inputSchema.type, 'object');
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['decide', 'decide_batch', 'extract', 'extract_batch']);
+  for (const t of list.result.tools) {
+    assert.equal(t.inputSchema.type, 'object');
+    assert.equal(t.outputSchema.type, 'object', t.name);
+  }
 
   assert.equal(await handleMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }, ctx()), null);
   assert.deepEqual((await handleMessage({ jsonrpc: '2.0', id: 3, method: 'ping' }, ctx())).result, {});
@@ -82,6 +85,7 @@ test('decide builds choice, sort and web search requests, and returns web source
   const r = await handleMessage(call('decide', { kind: 'choice', instructions: 'Team?', content: 'Charged twice', options, web_search: true }), ctx(fetchImpl));
   assert.deepEqual(calls[0].body.question.options, options);
   assert.deepEqual(calls[0].body.grounding, { trigger: 'always' });
+  assert.equal(calls[0].body.reasoning, 'off');
   assert.deepEqual(r.result.structuredContent, { chosen: 'billing', web_sources: [{ title: 'X', url: 'https://x.test' }] });
 
   const items = [{ id: 'a', content: 'typo' }, { id: 'b', content: 'db down' }];
@@ -93,6 +97,10 @@ test('decide builds choice, sort and web search requests, and returns web source
     [{ kind: 'sort', instructions: 'x', items: [items[0]] }, /at least 2 items/],
     [{ kind: 'maybe', instructions: 'x', content: 'y' }, /kind must be one of/],
     [{ kind: 'yesno', instructions: 'x' }, /Give content or file/],
+    [{ kind: 'sort', instructions: 'x', items, content: 'context' }, /put the things to order in items/],
+    [{ kind: 'sort', instructions: 'x', items, web_search: true }, /web_search doesn't work with sort/],
+    [{ kind: 'yesno', content: 'y' }, /instructions is required/],
+    [{ kind: 'yesno', instructions: 'x', content: 'y', reasoning: 'max' }, /reasoning must be one of/],
   ]) {
     const e = await handleMessage(call('decide', args), ctx(fetchImpl));
     assert.equal(e.result.isError, true);
@@ -108,7 +116,9 @@ test('extract returns values and per-field sources', async () => {
       results: {
         total: { value: { amount: 540, currency: 'EUR' }, text: '540.00 EUR', start: 1, end: 2, probability: 0.99, probabilities: [] },
         products: { values: [{ value: 'Service', text: 'Service', probability: 0.92 }, { value: 'Kit', text: 'Kit', probability: 0.91 }] },
-        po: { value: null, text: null, probability: 1 },
+        po: { value: null, text: null, probability: 0.97 },
+        due: { value: null, text: null, probability: null },
+        rate: { value: null, probability: 0.2, parse_error: 'no candidate reads as a decimal' },
       },
       meta: {},
     },
@@ -120,13 +130,93 @@ test('extract returns values and per-field sources', async () => {
   assert.deepEqual(r.result.structuredContent, {
     values: { total: { amount: 540, currency: 'EUR' }, products: ['Service', 'Kit'], po: null },
     sources: {
-      total: { text: '540.00 EUR', probability: 0.99 },
-      products: [{ text: 'Service', probability: 0.92 }, { text: 'Kit', probability: 0.91 }],
-      po: null,
+      total: { status: 'found', text: '540.00 EUR', start: 1, end: 2, probability: 0.99 },
+      products: [
+        { status: 'found', text: 'Service', probability: 0.92 },
+        { status: 'found', text: 'Kit', probability: 0.91 },
+      ],
+      po: { status: 'absent', probability: 0.97 },
+      due: { status: 'undecided' },
+      rate: { status: 'absent', probability: 0.2, parse_error: 'no candidate reads as a decimal' },
     },
   });
   const empty = await handleMessage(call('extract', { content: 'x', fields: {} }), ctx(fetchImpl));
   assert.match(empty.result.content[0].text, /fields must map/);
+});
+
+test('extract takes a question string or [question], like the API', async () => {
+  const one = mockFetch({ body: { values: 'Dana', results: { value: 'Dana', text: 'Dana', start: 4, end: 8, probability: 0.9 }, meta: {} } });
+  let r = await handleMessage(call('extract', { content: 'For Dana.', fields: 'Who is the order for?' }), ctx(one.fetchImpl));
+  assert.deepEqual(one.calls[0].body, { content: 'For Dana.', extract: 'Who is the order for?' });
+  assert.deepEqual(r.result.structuredContent, { values: 'Dana', sources: { status: 'found', text: 'Dana', start: 4, end: 8, probability: 0.9 } });
+
+  const every = mockFetch({ body: { values: ['oat latte'], results: { values: [{ value: 'oat latte', text: 'oat latte', start: 0, end: 9, probability: 0.8 }] }, meta: {} } });
+  r = await handleMessage(call('extract', { content: 'oat latte', fields: ['What was ordered?'] }), ctx(every.fetchImpl));
+  assert.deepEqual(every.calls[0].body.extract, ['What was ordered?']);
+  assert.deepEqual(r.result.structuredContent.sources, [{ status: 'found', text: 'oat latte', start: 0, end: 9, probability: 0.8 }]);
+
+  for (const fields of [['a', 'b'], '', [], 3]) {
+    const e = await handleMessage(call('extract', { content: 'x', fields }), ctx(every.fetchImpl));
+    assert.match(e.result.content[0].text, /fields must map/);
+  }
+});
+
+test('extract_batch sends contents from text and files, and returns each document or its error', async (t) => {
+  const dir = tempDir(t);
+  writeFileSync(join(dir, 'b.txt'), 'One flat white for Marco.');
+  const { fetchImpl, calls } = mockFetch({
+    body: {
+      results: [
+        { ok: true, values: { customer: 'Dana' }, results: { customer: { value: 'Dana', text: 'Dana', start: 0, end: 4, probability: 0.9 } } },
+        { ok: false, error: 'too long' },
+      ],
+      meta: {},
+    },
+  });
+  const fields = { customer: 'the name of the customer' };
+  const r = await handleMessage(call('extract_batch', { documents: [{ content: 'Dana, two lattes.' }, { file: join(dir, 'b.txt') }], fields }), ctx(fetchImpl));
+  assert.equal(calls[0].url, 'https://api.levanto.ai/v1/extract/batch');
+  assert.deepEqual(calls[0].body, { contents: ['Dana, two lattes.', 'One flat white for Marco.'], extract: fields });
+  assert.deepEqual(r.result.structuredContent, {
+    documents: [
+      { values: { customer: 'Dana' }, sources: { customer: { status: 'found', text: 'Dana', start: 0, end: 4, probability: 0.9 } } },
+      { error: 'too long' },
+    ],
+  });
+  for (const [args, re] of [
+    [{ documents: [], fields }, /documents must list/],
+    [{ documents: Array.from({ length: 65 }, () => ({ content: 'x' })), fields }, /up to 64/],
+    [{ documents: [{ content: 'x' }, {}], fields }, /documents\[1\]: Give content or file/],
+    [{ documents: [{ content: 'x' }] }, /fields must map/],
+  ]) {
+    const e = await handleMessage(call('extract_batch', args), ctx(fetchImpl));
+    assert.equal(e.result.isError, true);
+    assert.match(e.result.content[0].text, re);
+  }
+  assert.equal(calls.length, 1);
+});
+
+test('optional fields stay optional: tag instructions, option and level descriptions', async () => {
+  const { fetchImpl, calls } = mockFetch({ body: { result: { tags: [] } } });
+  await handleMessage(call('decide', { kind: 'tags', content: 'Buy now!', tags: [{ id: 'spam' }] }), ctx(fetchImpl));
+  assert.deepEqual(calls[0].body.question, { id: 'tags', kind: 'tags', tags: [{ id: 'spam' }] });
+  await handleMessage(call('decide', { kind: 'choice', instructions: 'Team?', content: 'x', options: [{ option: 'a' }, { option: 'b' }] }), ctx(fetchImpl));
+  assert.deepEqual(calls[1].body.question.options, [{ option: 'a' }, { option: 'b' }]);
+  await handleMessage(call('decide', { kind: 'scale', instructions: 'How urgent?', content: 'x', levels: [{ level: 1 }, { level: 2 }] }), ctx(fetchImpl));
+  assert.deepEqual(calls[2].body.question.levels, [{ level: 1 }, { level: 2 }]);
+  const [decide] = (await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, ctx())).result.tools;
+  assert.deepEqual(decide.inputSchema.required, ['kind']);
+  assert.deepEqual(decide.inputSchema.properties.options.items.required, ['option']);
+  assert.deepEqual(decide.inputSchema.properties.tags.items.required, ['id']);
+});
+
+test('size errors name the right limit per tool', async () => {
+  let m = mockFetch({ status: 413, body: { detail: 'too long' } });
+  let r = await handleMessage(call('extract', { content: 'x', fields: { a: '' } }), ctx(m.fetchImpl));
+  assert.match(r.result.content[0].text, /16K tokens per request.*extract_batch/);
+  const d = await import('../src/mcp.js');
+  assert.ok(d.TOOLS[0].description.includes('32K tokens (128K on the Growth plan)'));
+  assert.ok(d.TOOLS[2].description.includes('16K tokens per request'));
 });
 
 test('retries 503 and dropped connections, not 400; explains 401 and 402', async () => {
@@ -265,7 +355,9 @@ test('decide_batch maps documents and questions, and returns answers or errors i
     [{ documents: [] }, /documents must list/],
     [{ documents: [{ content: 'x' }] }, /documents\[0\] needs questions/],
     [{ documents: [{ questions: [{ kind: 'yesno', instructions: 'x' }] }] }, /documents\[0\]: Give content or file/],
-    [{ documents: [{ content: 'x', questions: [{ kind: 'sort', instructions: 'x' }] }] }, /sort isn't batched/],
+    [{ documents: [{ content: 'x', questions: [{ kind: 'sort', instructions: 'x' }] }] }, /sort orders items/],
+    [{ documents: [{ items: [{ id: 'a', content: 'a' }, { id: 'b', content: 'b' }], questions: [{ kind: 'sort', instructions: 'x' }, { kind: 'yesno', instructions: 'y' }] }] }, /only sort questions/],
+    [{ documents: [{ items: [{ id: 'a', content: 'a' }], content: 'x', questions: [{ kind: 'yesno', instructions: 'y' }] }] }, /items are for sort/],
     [{ documents: [{ content: 'x', questions: [{ kind: 'choice', instructions: 'x' }] }] }, /questions\[0\]: choice needs options/],
     [{ documents: [{ content: 'x', questions: [{ id: 'a', kind: 'yesno', instructions: 'x' }, { id: 'a', kind: 'yesno', instructions: 'y' }] }] }, /used twice/],
   ]) {
@@ -274,4 +366,17 @@ test('decide_batch maps documents and questions, and returns answers or errors i
     assert.match(e.result.content[0].text, re);
   }
   assert.equal(calls.length, 1);
+});
+
+test('decide_batch sorts: a document of items with sort questions', async () => {
+  const { fetchImpl, calls } = mockFetch({
+    body: { results: [{ answers: [{ ok: true, result: { id: 'triage', kind: 'sort', result: { sorted: ['db', 'typo'], confidence: 0.75 } } }] }], meta: {} },
+  });
+  const items = [{ id: 'typo', content: 'Typo on the FAQ' }, { id: 'db', content: 'Database down' }];
+  const r = await handleMessage(call('decide_batch', { documents: [{ items, questions: [{ id: 'triage', kind: 'sort', instructions: 'Most urgent first' }] }] }), ctx(fetchImpl));
+  assert.deepEqual(calls[0].body, {
+    reasoning: 'off',
+    requests: [{ content: { kind: 'list', value: items }, questions: [{ id: 'triage', kind: 'sort', instructions: 'Most urgent first' }] }],
+  });
+  assert.deepEqual(r.result.structuredContent, { documents: [{ answers: [{ id: 'triage', sorted: ['db', 'typo'], confidence: 0.75 }] }] });
 });

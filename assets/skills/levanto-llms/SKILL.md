@@ -13,7 +13,7 @@ description: >-
 license: MIT
 metadata:
   author: levanto
-  version: "1.0.3"
+  version: "1.0.4"
 ---
 
 # Levanto LLMs
@@ -39,6 +39,7 @@ resp = client.chat.completions.create(
     messages=[{"role": "user", "content": "Summarize this ticket in one sentence: ..."}],
 )
 print(resp.choices[0].message.content, resp.model)   # resp.model is the model that answered
+print(resp.usage.cost)                               # what this call was billed, in USD
 ```
 
 ```typescript
@@ -67,11 +68,13 @@ msg = client.messages.create(model="auto", max_tokens=1024,
 | `POST /v1/responses` | OpenAI Responses. Stateless: send the whole conversation each time; `previous_response_id` returns `400`. |
 | `POST /v1/messages` | Anthropic Messages. Also accepts the key as `x-api-key`. |
 | `POST /v1/messages/count_tokens` | Anthropic token count (an estimate) |
-| `GET /v1/models` | The models the key can call, plus `auto` |
+| `GET /v1/models` | The models the key can call, plus `auto`, each with its price per million tokens (`levanto.ai.pricing`) and context size. Entries with `"api": "sage"` are Sage, not chat models. |
 
 All stream with `"stream": true`. Tools, `max_tokens` and the other usual fields work as in the OpenAI and Anthropic APIs.
 
-Not every model supports `response_format` (JSON mode, JSON schema). If the code needs structured output, prefer Sage `extract` or a decision (`levanto-sage` skill); otherwise pin a model that supports it and test it, rather than relying on `"auto"`.
+- `usage.cost` on a Chat Completions reply (and on the stream chunk that carries `usage`) is what the call was billed, in USD.
+- `reasoning_effort` (`low`, `medium`, `high`), or Anthropic's `thinking`, goes to the model that answers. With `"auto"`, leave it out: each model runs at the setting the router picked it for.
+- `response_format` with `json_schema` works, `"auto"` included; still validate the reply. If the code turns the reply into a label, a score or fields, use Sage instead (`levanto-sage` skill).
 
 ## The router (`model: "auto"`)
 
@@ -121,4 +124,4 @@ If a reference file isn't next to this skill, read it at https://github.com/leva
 - `references/coding-tools.md`: run Claude Code, Codex and other coding tools on Levanto's models.
 - `references/frameworks.md`: Levanto's packages for the Vercel AI SDK and LangChain.
 
-Prices and context sizes per model: https://platform.levanto.ai/routing/models. Live docs: https://docs.levanto.ai/llms.txt
+Prices and context sizes per model: `GET /v1/models`, or https://platform.levanto.ai/routing/models. Live docs: https://docs.levanto.ai/llms.txt
