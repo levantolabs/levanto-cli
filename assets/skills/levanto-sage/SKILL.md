@@ -193,7 +193,7 @@ The same Sage behind each format; use Sage's own unless the code or framework al
 |---|---|---|
 | `POST /decide`, `/decide/batch` | Sage's own | The default: all five kinds, `null` when unsure, images |
 | `POST /v1/decisions` | OpenAI Decisions | The OpenAI SDK's `client.decisions.create`, frameworks built on it, tool-call guards, one image |
-| `POST /v1/systemone` | TypeSafe Decisions (`state`, `questions` by name) | Framework decision slots that speak it (`references/frameworks.md`) |
+| `POST /v1/systemone` | SystemOne format (`state`, `questions` by name) | Framework decision slots that speak it (`references/frameworks.md`) |
 | `POST /v1/extract`, `/v1/extract/batch` | Sage's own | The default for extraction |
 | `POST /api/alpha/extractions` | OpenRouter Extractions | Code written for OpenRouter's extractions: change only the base URL |
 
