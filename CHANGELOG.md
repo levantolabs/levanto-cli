@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1 (2026-11-30)
+
+- MCP: `decide` and `decide_batch` check sort items and tags before calling Sage. A wrong shape (a plain string instead of `{"id", "content"}` or `{"id", "name"}`, an unknown field, a repeated id, too many entries) gets a short error naming the entry, instead of the API's validation message.
+
 ## 1.6.0 (2026-11-29)
 
 - `levanto hook`: checks a coding agent's tool calls with Sage before they run, and stops the ones you didn't ask for: Claude Code asks you (`--deny` blocks instead), Codex and Goose block. Works as a `PreToolUse` hook in Claude Code (and the Claude Agent SDK), Codex and Goose. Never approves a call on its own; lets calls through with a warning when Sage can't be reached, unless `--fail-closed`.

@@ -334,6 +334,37 @@ export function buildContent(args, { allowImage }) {
   return text.trim() ? `${text}\n\n${fileText}` : fileText;
 }
 
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Checks a list of { id, ... } entries before Sage sees it, so a wrong shape gets a
+ * clear error instead of the API's validation dump. `fields` maps each allowed field
+ * to whether it is a required string.
+ */
+function checkEntries(list, { name, min, max, fields, example, where }) {
+  if (!Array.isArray(list)) throw new ToolError(`${where}${name} must be a list of objects like ${example}.`);
+  if (list.length < min || list.length > max) throw new ToolError(`${where}${name} takes ${min} to ${max} entries; got ${list.length}.`);
+  const ids = new Set();
+  list.forEach((e, i) => {
+    const at = `${where}${name}[${i}]`;
+    if (!isObject(e)) throw new ToolError(`${at} must be an object like ${example}, not ${JSON.stringify(e)?.slice(0, 60)}.`);
+    for (const k of Object.keys(e)) {
+      if (!(k in fields)) throw new ToolError(`${at} has an unknown field "${k}"; use ${Object.keys(fields).join(' and ')}.`);
+    }
+    for (const [k, required] of Object.entries(fields)) {
+      const v = e[k];
+      if (required ? typeof v !== 'string' || !v.trim() : v !== undefined && v !== null && typeof v !== 'string') {
+        throw new ToolError(`${at}.${k} must be ${required ? 'a non-empty string' : 'a string'}.`);
+      }
+    }
+    if (ids.has(e.id)) throw new ToolError(`${at}: id "${e.id}" is used twice.`);
+    ids.add(e.id);
+  });
+}
+
+const TAG_SHAPE = { name: 'tags', min: 1, max: 120, fields: { id: true, name: false }, example: '{"id": "billing", "name": "billing: payments and refunds"}' };
+const ITEM_SHAPE = { name: 'items', min: 2, max: 120, fields: { id: true, content: true }, example: '{"id": "a", "content": "the text to rank"}' };
+
 /** One question from tool arguments. `where` prefixes error messages in a batch. */
 function buildQuestion(q, id, where = '') {
   if (!KINDS.includes(q?.kind)) throw new ToolError(`${where}kind must be one of ${KINDS.join(', ')}.`);
@@ -344,6 +375,7 @@ function buildQuestion(q, id, where = '') {
   const need = { choice: 'options', scale: 'levels', tags: 'tags' }[q.kind];
   if (need) {
     if (!Array.isArray(q[need]) || !q[need].length) throw new ToolError(`${where}${q.kind} needs ${need}.`);
+    if (need === 'tags') checkEntries(q.tags, { ...TAG_SHAPE, where });
     question[need] = q[need];
   }
   return question;
@@ -363,6 +395,7 @@ function sortContent(args, where = '') {
     throw new ToolError(`${where}sort orders items: put the things to order in items and any context in instructions, not in content or file.`);
   }
   if (!Array.isArray(args.items) || args.items.length < 2) throw new ToolError(`${where}sort needs at least 2 items.`);
+  checkEntries(args.items, { ...ITEM_SHAPE, where });
   return { kind: 'list', value: args.items };
 }
 
