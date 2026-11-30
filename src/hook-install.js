@@ -10,15 +10,40 @@ export const INSTALL_AGENTS = {
   'claude-code': { file: '.claude/settings.local.json', sharedFile: '.claude/settings.json', matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__.*' },
   codex: { file: '.codex/hooks.json', matcher: 'Bash|apply_patch|mcp__.*' },
   goose: { file: '.agents/plugins/levanto-sage/hooks/hooks.json', matcher: '^(shell|write|edit)$|__' },
+  // One project file each: git-ignored by default, shared through git with --shared.
+  cursor: { file: '.cursor/hooks.json', ignoreUnlessShared: true, matcher: 'Shell|Write|Delete|WebFetch|MCP:.*' },
+  // Copilot CLI matches the whole tool name; MCP tools are named <server>-<tool>.
+  copilot: { file: '.github/copilot/settings.local.json', sharedFile: '.github/hooks/levanto-sage.json', matcher: 'bash|powershell|create|edit|str_replace_editor|apply_patch|web_fetch|(?!levanto-).+-.+' },
+  // The CLI names its tools run_command, write_file, edit_file; the app and IDE use the longer names.
+  antigravity: { file: '.agents/hooks.json', ignoreUnlessShared: true, matcher: 'run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|read_url_content|mcp_.*' },
+  gemini: { file: '.gemini/settings.json', ignoreUnlessShared: true, matcher: '^(run_shell_command|write_file|replace|web_fetch|mcp_.*)$' },
 };
 
-const ALIASES = { claude: 'claude-code', 'claude-code': 'claude-code', codex: 'codex', goose: 'goose' };
+const ALIASES = {
+  claude: 'claude-code',
+  'claude-code': 'claude-code',
+  codex: 'codex',
+  goose: 'goose',
+  cursor: 'cursor',
+  copilot: 'copilot',
+  'copilot-cli': 'copilot',
+  'github-copilot': 'copilot',
+  antigravity: 'antigravity',
+  agy: 'antigravity',
+  gemini: 'gemini',
+  'gemini-cli': 'gemini',
+};
+
+export const AGENT_LIST = 'claude-code, codex, goose, cursor, copilot, antigravity or gemini';
+
+// The hook name Antigravity shows in /hooks, and our key in .agents/hooks.json.
+const AGY_NAME = 'levanto-sage';
 
 export class InstallError extends Error {}
 
 export function parseAgent(value) {
   const a = ALIASES[String(value ?? '').trim().toLowerCase()];
-  if (!a) throw new InstallError(`Unknown agent "${value}". Use claude-code, codex or goose.`);
+  if (!a) throw new InstallError(`Unknown agent "${value}". Use ${AGENT_LIST}.`);
   return a;
 }
 
@@ -41,6 +66,20 @@ function withoutOurs(groups) {
     if (rest.length) out.push(rest.length === g.hooks.length ? g : { ...g, hooks: rest });
   }
   return out;
+}
+
+/** Removes our handlers from a flat list of hook entries (Cursor, Copilot CLI). */
+function withoutOursFlat(entries) {
+  return (Array.isArray(entries) ? entries : []).filter((h) => !isOurs(h));
+}
+
+/** True when `file` under `dir` holds a `levanto hook` command. */
+export function hasOurHook(dir, file) {
+  try {
+    return /\blevanto(@\S+)?\s+hook\b/.test(readFileSync(join(dir, file), 'utf8'));
+  } catch {
+    return false;
+  }
 }
 
 function readJson(path) {
@@ -103,19 +142,49 @@ export function installHook(dir, agent, { version, extra = [], shared = false })
     return results;
   }
 
-  const handler = { type: 'command', command, timeout: 30, statusMessage: 'Checking with Levanto Sage' };
-  // Codex has no such setting: a hook that fails there lets the call run.
-  if (closed && agent === 'claude-code') handler.onFailure = 'block';
-  const value = addHooks(before ?? {}, { PreToolUse: { matcher: spec.matcher, hooks: [handler] } });
+  if (spec.ignoreUnlessShared && !shared && isTracked(dir, file)) {
+    throw new InstallError(`${file} is shared through git, so the hook would reach everyone. Run again with --shared to add it there.`);
+  }
+  let value;
+  if (agent === 'cursor') {
+    const entry = { command, matcher: spec.matcher, timeout: 30, ...(closed ? { failClosed: true } : {}) };
+    const cfg = before ?? {};
+    value = { ...cfg, version: cfg.version ?? 1, hooks: { ...(cfg.hooks ?? {}), preToolUse: [...withoutOursFlat(cfg.hooks?.preToolUse), entry] } };
+  } else if (agent === 'copilot') {
+    // A hook that crashes or exits non-zero already blocks in Copilot CLI.
+    const entry = { type: 'command', command, matcher: spec.matcher, timeoutSec: 30 };
+    const cfg = before ?? (shared ? { version: 1 } : {});
+    value = { ...cfg, hooks: { ...(cfg.hooks ?? {}), preToolUse: [...withoutOursFlat(cfg.hooks?.preToolUse), entry] } };
+  } else if (agent === 'antigravity') {
+    value = { ...(before ?? {}), [AGY_NAME]: { PreToolUse: [{ matcher: spec.matcher, hooks: [{ type: 'command', command, timeout: 30 }] }] } };
+  } else if (agent === 'gemini') {
+    // Gemini CLI timeouts are in milliseconds.
+    value = addHooks(before ?? {}, { BeforeTool: { matcher: spec.matcher, hooks: [{ type: 'command', name: AGY_NAME, command, timeout: 30000 }] } });
+  } else {
+    const handler = { type: 'command', command, timeout: 30, statusMessage: 'Checking with Levanto Sage' };
+    // Codex has no such setting: a hook that fails there lets the call run.
+    if (closed && agent === 'claude-code') handler.onFailure = 'block';
+    value = addHooks(before ?? {}, { PreToolUse: { matcher: spec.matcher, hooks: [handler] } });
+  }
   results.push({ file, status: writeJson(path, value, before) });
-  if (file.endsWith('settings.local.json') && gitTracksOrSees(dir, file)) {
-    // Personal settings stay out of git, as Claude Code expects.
+  if ((file.endsWith('settings.local.json') || (spec.ignoreUnlessShared && !shared)) && gitTracksOrSees(dir, file)) {
+    // Personal settings stay out of git.
     const gi = join(dir, '.gitignore');
     const had = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
     appendFileSync(gi, `${had && !had.endsWith('\n') ? '\n' : ''}${file}\n`);
     results.push({ file: '.gitignore', status: had ? 'updated' : 'created' });
   }
   return results;
+}
+
+/** True when git tracks `file` in `dir`. */
+function isTracked(dir, file) {
+  try {
+    execFileSync('git', ['-C', dir, 'ls-files', '--error-unmatch', file], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** True when `dir` is in a git repo that doesn't already ignore `file`. */

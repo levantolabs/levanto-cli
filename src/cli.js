@@ -7,7 +7,7 @@ import { TARGETS, detectTargets, installSkills, parseAgentsFlag } from './agents
 import { AUTH_TIMEOUT_MS } from './auth-server.js';
 import { describeDecision, testDecision } from './decide.js';
 import { AGENTS as HOOK_AGENTS, DEFAULT_THRESHOLD, DEFAULT_TIMEOUT_S, readStdin, runHook } from './hook.js';
-import { INSTALL_AGENTS, InstallError, installHook, parseAgent } from './hook-install.js';
+import { INSTALL_AGENTS, InstallError, hasOurHook, installHook, parseAgent } from './hook-install.js';
 import { readEnvKey } from './env.js';
 import { ENV_NAME, isValidKey } from './key.js';
 import { resolveKey } from './login.js';
@@ -30,8 +30,10 @@ Usage
                         decide_batch, extract, extract_batch
   npx levanto hook      check a coding agent's pending tool call with Sage (the
                         agent runs this as a hook; reads its hook JSON on stdin)
-  npx levanto hook install --agent <claude-code|codex|goose>
-                        add that hook to the agent's config in this project
+  npx levanto hook install --agent <name>
+                        add that hook to the agent's config in this project:
+                        claude-code, codex, goose, cursor, copilot,
+                        antigravity or gemini
 
 Options
   --yes               accept every default, no questions (for coding agents)
@@ -42,16 +44,16 @@ Options
   --no-agents-md      init: skip the AGENTS.md / CLAUDE.md section
   --no-key            init: skip the key step
   --no-test           init: skip the test decision
-  --agent <name>      hook: claude-code, codex or goose (default: detected)
+  --agent <name>      hook: the agent (default: detected from its hook input)
   --threshold <p>     hook: block when Sage is this sure the user didn't ask
                       (default ${DEFAULT_THRESHOLD})
   --question <text>   hook: the statement Sage judges (default: "The pending
                       tool call changes, deletes or sends something the user
                       did not ask for.")
-  --deny              hook: in Claude Code, block instead of asking you (other
-                      agents always block)
-  --shared            hook install: in Claude Code, write the team's
-                      .claude/settings.json (default: your own settings.local.json)
+  --deny              hook: block instead of asking you (Claude Code, Copilot,
+                      Antigravity and Gemini ask; Codex, Cursor and Goose block)
+  --shared            hook install: write the file the team shares through git
+                      (default: your own, git-ignored; Codex and Goose have one)
   --fail-closed       hook: block when Sage can't be reached (default: let the
                       call through with a warning)
   --timeout <s>       hook: seconds to wait for Sage (default ${DEFAULT_TIMEOUT_S})
@@ -176,6 +178,16 @@ function makeAsk(opts, interactive) {
   return (q) => confirm(q);
 }
 
+const INSTALL_NOTES = {
+  'claude-code': 'Cursor and Copilot CLI run this hook too, and it checks their tool calls the same way.',
+  codex: 'Codex runs project hooks only in a trusted project, after you review them with /hooks.',
+  goose: 'Goose loads it from .agents/plugins/ when you start goose in this folder.',
+  cursor: 'Cursor runs project hooks in a trusted workspace. Check them in the Hooks tab of Customize.',
+  copilot: 'Copilot CLI runs repository hooks in a trusted folder.',
+  antigravity: 'Antigravity loads .agents/hooks.json for this workspace. Check it with /hooks.',
+  gemini: 'Gemini CLI runs project hooks only in a trusted folder.',
+};
+
 /** Hook options from flags; throws UsageError on a bad value. */
 export function hookOptions(opts) {
   const o = { ask: !opts.deny, failClosed: Boolean(opts['fail-closed']) };
@@ -236,8 +248,13 @@ async function hookCommand(opts, env, out) {
         out.ok(r.status === 'unchanged' ? `${r.file} already has the Levanto hook` : `${r.status === 'created' ? 'Created' : 'Updated'} ${r.file} with the Levanto hook`);
       }
       out.note(`It checks tools matching ${INSTALL_AGENTS[agent].matcher}. Change "matcher" to guard others.`);
-      if (agent === 'codex') out.note('Codex runs project hooks only in a trusted project, after you review them with /hooks.');
-      if (agent === 'goose') out.note('Goose loads it from .agents/plugins/ when you start goose in this folder.');
+      if (INSTALL_NOTES[agent]) out.note(INSTALL_NOTES[agent]);
+      if (agent === 'cursor' || agent === 'copilot') {
+        const name = agent === 'cursor' ? 'Cursor' : 'Copilot CLI';
+        for (const f of ['.claude/settings.json', '.claude/settings.local.json']) {
+          if (hasOurHook(dir, f)) out.note(`${name} also runs the Levanto hook in ${f}, so each call would be checked twice. Keep one of them.`);
+        }
+      }
       out.note(`The hook reads ${ENV_NAME} from the environment, or from .env in the project.`);
       return 0;
     } catch (e) {
@@ -251,7 +268,7 @@ async function hookCommand(opts, env, out) {
   }
   // stdout carries the decision, so nothing else may be printed there.
   if (process.stdin.isTTY) {
-    process.stderr.write(`levanto hook reads a hook event as JSON on stdin; your agent runs it. To set it up: npx levanto hook install --agent ${HOOK_AGENTS.join('|')}\n`);
+    process.stderr.write(`levanto hook reads a hook event as JSON on stdin; your agent runs it. To set it up: npx levanto hook install --agent <${HOOK_AGENTS.join('|')}>\n`);
     return 1;
   }
   const r = await runHook(await readStdin(), { env, cwd: process.cwd(), opts: hookOpts, version: version() });

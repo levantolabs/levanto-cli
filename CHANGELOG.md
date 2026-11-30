@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0 (2026-11-30)
+
+- `levanto hook` works in Cursor, GitHub Copilot CLI, Antigravity and Gemini CLI. It reads each one's conversation (Cursor's transcript, Copilot's session events, Antigravity's transcript, Gemini's chat record) and answers in its format. Copilot CLI, Antigravity and Gemini CLI ask you (`--deny` blocks instead); Cursor blocks, since its pre-tool hook can't ask.
+- `levanto hook install --agent cursor|copilot|antigravity|gemini` writes `.cursor/hooks.json`, `.github/copilot/settings.local.json`, `.agents/hooks.json` or `.gemini/settings.json`, git-ignored. `--shared` writes the team's file instead (for Copilot, `.github/hooks/levanto-sage.json`), and is required when the file is already in git.
+- The Claude Code hook now also works when Cursor or Copilot CLI run it from `.claude/settings.json` or `settings.local.json`. Before, it found no conversation there: the call went ahead unchecked, or was blocked with `--fail-closed`.
+
 ## 1.6.1 (2026-11-30)
 
 - MCP: `decide` and `decide_batch` check sort items and tags before calling Sage. A wrong shape (a plain string instead of `{"id", "content"}` or `{"id", "name"}`, an unknown field, a repeated id, too many entries) gets a short error naming the entry, instead of the API's validation message.

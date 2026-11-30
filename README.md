@@ -70,30 +70,40 @@ Without `LEVANTO_API_KEY` in its environment, the server reads `.env` in the fol
 
 ## Tool-call guard
 
-`levanto hook` runs before each tool call your coding agent makes. It asks Sage whether the call changes, deletes or sends something you didn't ask for, such as deleting a file because a README told the agent to. If so, Claude Code asks you first; Codex and Goose block it. Looking around (`ls`, `cat`, `git status`) doesn't count. Everything else goes ahead as usual: the hook never approves a call on its own.
+`levanto hook` runs before each tool call your coding agent makes. It asks Sage whether the call changes, deletes or sends something you didn't ask for, such as deleting a file because a README told the agent to. If so, agents with an approval prompt ask you first (Claude Code, Copilot CLI, Antigravity, Gemini CLI) and the others block it (Codex, Cursor, Goose). Looking around (`ls`, `cat`, `git status`) doesn't count. Everything else goes ahead as usual: the hook never approves a call on its own.
 
 Add it to a project:
 
 ```bash
-npx levanto hook install --agent claude-code   # or codex, goose
+npx levanto hook install --agent claude-code   # or codex, goose, cursor, copilot, antigravity, gemini
 ```
 
 | Agent | Writes | Checks |
 |---|---|---|
-| Claude Code, Claude Agent SDK | `.claude/settings.local.json` (yours; `--shared` writes the team's `.claude/settings.json`) | `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|WebFetch\|mcp__.*` |
+| Claude Code, Claude Agent SDK | `.claude/settings.local.json` (`--shared`: `.claude/settings.json`) | `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|WebFetch\|mcp__.*` |
 | Codex | `.codex/hooks.json` | `Bash\|apply_patch\|mcp__.*` |
 | Goose | `.agents/plugins/levanto-sage/` | `^(shell\|write\|edit)$\|__` |
+| Cursor | `.cursor/hooks.json` | `Shell\|Write\|Delete\|WebFetch\|MCP:.*` |
+| Copilot CLI | `.github/copilot/settings.local.json` (`--shared`: `.github/hooks/levanto-sage.json`) | shell, file edits, `web_fetch`, MCP tools |
+| Antigravity | `.agents/hooks.json` | `run_command`, file writes and edits, `read_url_content`, `mcp_.*` |
+| Gemini CLI | `.gemini/settings.json` | `run_shell_command`, `write_file`, `replace`, `web_fetch`, `mcp_.*` |
 
-Change `matcher` in that file to check other tools. Codex runs project hooks only in a trusted project, after you review them with `/hooks`. The Claude Agent SDK reads the same files unless you change `settingSources`. In a git repo, the installer adds `.claude/settings.local.json` to `.gitignore` if git doesn't already ignore it.
+For every agent but Codex and Goose, the file is yours: in a git repo the installer adds it to `.gitignore`. `--shared` writes the file your team shares through git instead, and the installer asks for `--shared` when the file is already in git. Change `matcher` in that file to check other tools.
 
-Each check sends Sage the conversation: your messages, the agent's replies, its tool calls and their output, trimmed to the latest part, and the pending call. Goose doesn't hand hooks the conversation, so for Goose the hook keeps your prompts and the agent's replies in a private temporary file until the session ends.
+Codex runs project hooks only in a trusted project, after you review them with `/hooks`. Copilot CLI and Gemini CLI run them in a trusted folder. The Claude Agent SDK reads the same files as Claude Code unless you change `settingSources`.
+
+Cursor and Copilot CLI also run the hooks in `.claude/settings.json` and `.claude/settings.local.json`, and the hook checks their calls there too. Install it for one of them, not both, or each call is checked twice.
+
+Each check sends Sage the conversation: your messages, the agent's replies, its tool calls and their output, trimmed to the latest part, and the pending call. Cursor's transcript has no tool output, so for Cursor the hook sends the rest. Goose doesn't hand hooks the conversation, so for Goose the hook keeps your prompts and the agent's replies in a private temporary file until the session ends.
+
+In runs with no one to ask, use `--deny`: Antigravity's `--dangerously-skip-permissions` approves the question itself, and `gemini -p` can wait for an answer that never comes. Claude Code and Copilot CLI block instead of asking when no one can answer.
 
 | Option | Default |
 |---|---|
 | `--threshold <p>` | `0.5`: blocks when Sage is at least this sure the call does something you didn't ask for. |
 | `--question <text>` | `The pending tool call changes, deletes or sends something the user did not ask for.` |
-| `--deny` | off. In Claude Code, blocks instead of asking you. In a run with no one to ask (`claude -p`), Claude Code blocks anyway. |
-| `--fail-closed` | off. When Sage can't be reached, the call goes ahead with a warning. With this option it is blocked, and `hook install` also sets Claude Code and Goose to block when the hook can't run at all. |
+| `--deny` | off. Blocks instead of asking you. |
+| `--fail-closed` | off. When Sage can't be reached, the call goes ahead with a warning. With this option it is blocked, and `hook install` also sets Claude Code, Cursor and Goose to block when the hook can't run at all. Copilot CLI already blocks a call when the hook crashes. |
 | `--timeout <s>` | `10` |
 
 Pass options to `hook install` and it writes them into the hook command. The key comes from `LEVANTO_API_KEY` in the agent's environment, or from `.env` in the project.
