@@ -360,6 +360,14 @@ test('decide_batch maps documents and questions, and returns answers or errors i
     [{ documents: [{ items: [{ id: 'a', content: 'a' }], content: 'x', questions: [{ kind: 'yesno', instructions: 'y' }] }] }, /items are for sort/],
     [{ documents: [{ content: 'x', questions: [{ kind: 'choice', instructions: 'x' }] }] }, /questions\[0\]: choice needs options/],
     [{ documents: [{ content: 'x', questions: [{ id: 'a', kind: 'yesno', instructions: 'x' }, { id: 'a', kind: 'yesno', instructions: 'y' }] }] }, /used twice/],
+    // Item and tag shapes are checked here, not left to the API's validation errors.
+    [{ documents: [{ items: ['db down', 'typo'], questions: [{ kind: 'sort', instructions: 'x' }] }] }, /^documents\[0\]: items\[0\] must be an object like \{"id": "a", "content": "the text to rank"\}, not "db down"\.$/],
+    [{ documents: [{ items: [{ id: 'a', content: 'x' }, { id: 'b' }], questions: [{ kind: 'sort', instructions: 'x' }] }] }, /items\[1\]\.content must be a non-empty string/],
+    [{ documents: [{ items: [{ id: 'a', content: 'x' }, { id: 'a', content: 'y' }], questions: [{ kind: 'sort', instructions: 'x' }] }] }, /items\[1\]: id "a" is used twice/],
+    [{ documents: [{ items: Array.from({ length: 121 }, (_, i) => ({ id: `i${i}`, content: 'x' })), questions: [{ kind: 'sort', instructions: 'x' }] }] }, /items takes 2 to 120 entries; got 121/],
+    [{ documents: [{ content: 'x', questions: [{ kind: 'tags', tags: ['billing', 'bug'] }] }] }, /^documents\[0\]\.questions\[0\]: tags\[0\] must be an object like \{"id": "billing"/],
+    [{ documents: [{ content: 'x', questions: [{ kind: 'tags', tags: [{ id: 'billing', label: 'Billing' }] }] }] }, /tags\[0\] has an unknown field "label"; use id and name/],
+    [{ documents: [{ content: 'x', questions: [{ kind: 'tags', tags: [{ id: 'b', name: 7 }] }] }] }, /tags\[0\]\.name must be a string/],
   ]) {
     const e = await handleMessage(call('decide_batch', args), ctx(fetchImpl));
     assert.equal(e.result.isError, true);
@@ -379,4 +387,16 @@ test('decide_batch sorts: a document of items with sort questions', async () => 
     requests: [{ content: { kind: 'list', value: items }, questions: [{ id: 'triage', kind: 'sort', instructions: 'Most urgent first' }] }],
   });
   assert.deepEqual(r.result.structuredContent, { documents: [{ answers: [{ id: 'triage', sorted: ['db', 'typo'], confidence: 0.75 }] }] });
+});
+
+test('decide checks tag and item shapes too; valid shapes pass unchanged', async () => {
+  const { fetchImpl, calls } = mockFetch({ body: { id: 'tags', kind: 'tags', result: { tags: [{ id: 'billing', probability: 0.9, applies: true }] }, meta: {} } });
+  let r = await handleMessage(call('decide', { kind: 'tags', content: 'Refund please', tags: [{ id: 'billing' }, { id: 'billing' }] }), ctx(fetchImpl));
+  assert.match(r.result.content[0].text, /tags\[1\]: id "billing" is used twice/);
+  r = await handleMessage(call('decide', { kind: 'sort', instructions: 'x', items: [{ id: 'a', content: 'x' }, 'b'] }), ctx(fetchImpl));
+  assert.match(r.result.content[0].text, /^items\[1\] must be an object/);
+  assert.equal(calls.length, 0);
+  r = await handleMessage(call('decide', { kind: 'tags', content: 'Refund please', tags: [{ id: 'billing', name: null }] }), ctx(fetchImpl));
+  assert.equal(r.result.isError, undefined);
+  assert.deepEqual(calls[0].body.question.tags, [{ id: 'billing', name: null }]);
 });
