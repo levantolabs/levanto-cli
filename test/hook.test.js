@@ -284,7 +284,7 @@ test('hook install: Claude Code settings, idempotent, other hooks kept', (t) => 
   assert.deepEqual(after.permissions, { allow: ['Bash(ls:*)'] });
   const commands = after.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
   assert.deepEqual(commands, ['./also-mine.sh', './mine.sh', 'npx --prefer-offline -y levanto@1.7.0 hook --deny']);
-  assert.equal(after.hooks.PreToolUse.at(-1).matcher, 'Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__.*');
+  assert.equal(after.hooks.PreToolUse.at(-1).matcher, 'Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|Delete|mcp__.*');
   writeFileSync(path, '{ not json');
   assert.throws(() => installHook(dir, 'claude-code', { version: '1.6.0' }), /isn't a JSON object/);
 });

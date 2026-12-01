@@ -1,6 +1,6 @@
 {
   "name": "levanto",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "Set up Levanto in a project (API key, agent skills, a test decision), run the Sage MCP server, and check coding agents' tool calls with Sage.",
   "license": "MIT",
   "author": "Levanto",
