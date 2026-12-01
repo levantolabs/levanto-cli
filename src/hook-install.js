@@ -8,9 +8,9 @@ import { dirname, join } from 'node:path';
 export const INSTALL_AGENTS = {
   // Your own settings by default (settings.local.json); --shared writes the team's settings.json.
   'claude-code': { file: '.claude/settings.local.json', sharedFile: '.claude/settings.json', matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__.*' },
-  codex: { file: '.codex/hooks.json', matcher: 'Bash|apply_patch|mcp__.*' },
-  goose: { file: '.agents/plugins/levanto-sage/hooks/hooks.json', matcher: '^(shell|write|edit)$|__' },
-  // One project file each: git-ignored by default, shared through git with --shared.
+  // One project file (Goose: one plugin folder) each: git-ignored by default, shared through git with --shared.
+  codex: { file: '.codex/hooks.json', ignoreUnlessShared: true, matcher: 'Bash|apply_patch|mcp__.*' },
+  goose: { file: '.agents/plugins/levanto-sage/hooks/hooks.json', ignore: '.agents/plugins/levanto-sage/', ignoreUnlessShared: true, matcher: '^(shell|write|edit)$|__' },
   cursor: { file: '.cursor/hooks.json', ignoreUnlessShared: true, matcher: 'Shell|Write|Delete|WebFetch|MCP:.*' },
   // Copilot CLI matches the whole tool name; MCP tools are named <server>-<tool>.
   copilot: { file: '.github/copilot/settings.local.json', sharedFile: '.github/hooks/levanto-sage.json', matcher: 'bash|powershell|create|edit|str_replace_editor|apply_patch|web_fetch|(?!levanto-).+-.+' },
@@ -124,6 +124,10 @@ export function installHook(dir, agent, { version, extra = [], shared = false })
   const before = readJson(path);
   const results = [];
 
+  if (spec.ignoreUnlessShared && !shared && isTracked(dir, file)) {
+    throw new InstallError(`${file} is shared through git, so the hook would reach everyone. Run again with --shared to add it there.`);
+  }
+
   if (agent === 'goose') {
     const plain = { type: 'command', command };
     const value = addHooks(before ?? {}, {
@@ -139,12 +143,10 @@ export function installHook(dir, agent, { version, extra = [], shared = false })
       status: writeJson(manifest, { name: 'levanto-sage', version, description: 'Levanto Sage checks tool calls the user did not ask for', ...(m ?? {}), version }, m),
     });
     results.push({ file: spec.file, status: writeJson(path, value, before) });
+    if (!shared) results.push(...ignoreInGit(dir, spec.ignore));
     return results;
   }
 
-  if (spec.ignoreUnlessShared && !shared && isTracked(dir, file)) {
-    throw new InstallError(`${file} is shared through git, so the hook would reach everyone. Run again with --shared to add it there.`);
-  }
   let value;
   if (agent === 'cursor') {
     const entry = { command, matcher: spec.matcher, timeout: 30, ...(closed ? { failClosed: true } : {}) };
@@ -167,14 +169,17 @@ export function installHook(dir, agent, { version, extra = [], shared = false })
     value = addHooks(before ?? {}, { PreToolUse: { matcher: spec.matcher, hooks: [handler] } });
   }
   results.push({ file, status: writeJson(path, value, before) });
-  if ((file.endsWith('settings.local.json') || (spec.ignoreUnlessShared && !shared)) && gitTracksOrSees(dir, file)) {
-    // Personal settings stay out of git.
-    const gi = join(dir, '.gitignore');
-    const had = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
-    appendFileSync(gi, `${had && !had.endsWith('\n') ? '\n' : ''}${file}\n`);
-    results.push({ file: '.gitignore', status: had ? 'updated' : 'created' });
-  }
+  if (file.endsWith('settings.local.json') || (spec.ignoreUnlessShared && !shared)) results.push(...ignoreInGit(dir, file));
   return results;
+}
+
+/** Personal settings stay out of git: adds `entry` to .gitignore when in a repo that doesn't ignore it yet. */
+function ignoreInGit(dir, entry) {
+  if (!gitTracksOrSees(dir, entry)) return [];
+  const gi = join(dir, '.gitignore');
+  const had = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
+  appendFileSync(gi, `${had && !had.endsWith('\n') ? '\n' : ''}${entry}\n`);
+  return [{ file: '.gitignore', status: had ? 'updated' : 'created' }];
 }
 
 /** True when git tracks `file` in `dir`. */

@@ -53,7 +53,7 @@ Options
   --deny              hook: block instead of asking you (Claude Code, Copilot,
                       Antigravity and Gemini ask; Codex, Cursor and Goose block)
   --shared            hook install: write the file the team shares through git
-                      (default: your own, git-ignored; Codex and Goose have one)
+                      (default: your own, git-ignored)
   --fail-closed       hook: block when Sage can't be reached (default: let the
                       call through with a warning)
   --timeout <s>       hook: seconds to wait for Sage (default ${DEFAULT_TIMEOUT_S})

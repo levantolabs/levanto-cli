@@ -88,7 +88,7 @@ npx levanto hook install --agent claude-code   # or codex, goose, cursor, copilo
 | Antigravity | `.agents/hooks.json` | `run_command`, file writes and edits, `read_url_content`, `mcp_.*` |
 | Gemini CLI | `.gemini/settings.json` | `run_shell_command`, `write_file`, `replace`, `web_fetch`, `mcp_.*` |
 
-For every agent but Codex and Goose, the file is yours: in a git repo the installer adds it to `.gitignore`. `--shared` writes the file your team shares through git instead, and the installer asks for `--shared` when the file is already in git. Change `matcher` in that file to check other tools.
+The file is yours: in a git repo the installer adds it to `.gitignore` (for Goose, the plugin folder). `--shared` writes the file your team shares through git instead, and the installer asks for `--shared` when the file is already in git. Change `matcher` in that file to check other tools.
 
 Codex runs project hooks only in a trusted project, after you review them with `/hooks`. Copilot CLI and Gemini CLI run them in a trusted folder. The Claude Agent SDK reads the same files as Claude Code unless you change `settingSources`.
 

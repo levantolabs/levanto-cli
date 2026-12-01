@@ -300,6 +300,33 @@ test('hook install: Cursor writes .cursor/hooks.json, git-ignored; a tracked fil
   assert.deepEqual(Object.keys(read(team, '.cursor/hooks.json').hooks), ['afterFileEdit', 'preToolUse']);
 });
 
+test('hook install: Codex and Goose are git-ignored too; a tracked file needs --shared', (t) => {
+  const repo = gitRepo(t);
+  assert.deepEqual(installHook(repo, 'codex', { version: '1.7.0' }), [
+    { file: '.codex/hooks.json', status: 'created' },
+    { file: '.gitignore', status: 'created' },
+  ]);
+  assert.deepEqual(installHook(repo, 'goose', { version: '1.7.0' }).map((r) => r.file), [
+    '.agents/plugins/levanto-sage/plugin.json',
+    '.agents/plugins/levanto-sage/hooks/hooks.json',
+    '.gitignore',
+  ]);
+  assert.equal(readFileSync(join(repo, '.gitignore'), 'utf8'), '.codex/hooks.json\n.agents/plugins/levanto-sage/\n');
+  assert.deepEqual(installHook(repo, 'goose', { version: '1.7.0' }).map((r) => r.status), ['unchanged', 'unchanged']);
+  assert.deepEqual(installHook(repo, 'codex', { version: '1.7.0' }), [{ file: '.codex/hooks.json', status: 'unchanged' }]);
+
+  const team = gitRepo(t);
+  mkdirSync(join(team, '.codex'));
+  writeFileSync(join(team, '.codex/hooks.json'), JSON.stringify({ hooks: {} }));
+  execFileSync('git', ['-C', team, 'add', '.codex/hooks.json']);
+  assert.throws(() => installHook(team, 'codex', { version: '1.7.0' }), /shared through git.*--shared/);
+  assert.deepEqual(installHook(team, 'codex', { version: '1.7.0', shared: true }), [{ file: '.codex/hooks.json', status: 'updated' }]);
+  assert.deepEqual(installHook(team, 'goose', { version: '1.7.0', shared: true }).map((r) => r.file), [
+    '.agents/plugins/levanto-sage/plugin.json',
+    '.agents/plugins/levanto-sage/hooks/hooks.json',
+  ]);
+});
+
 test('hook install: Copilot writes your settings.local.json, or .github/hooks/ with --shared', (t) => {
   const repo = gitRepo(t);
   assert.deepEqual(installHook(repo, 'copilot', { version: '1.7.0' }).map((r) => r.file), ['.github/copilot/settings.local.json', '.gitignore']);
