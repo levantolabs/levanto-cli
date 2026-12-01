@@ -7,7 +7,8 @@ import { dirname, join } from 'node:path';
 
 export const INSTALL_AGENTS = {
   // Your own settings by default (settings.local.json); --shared writes the team's settings.json.
-  'claude-code': { file: '.claude/settings.local.json', sharedFile: '.claude/settings.json', matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__.*' },
+  // Delete is Cursor's tool: Cursor runs this hook too and matches its own tool names.
+  'claude-code': { file: '.claude/settings.local.json', sharedFile: '.claude/settings.json', matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|Delete|mcp__.*' },
   // One project file (Goose: one plugin folder) each: git-ignored by default, shared through git with --shared.
   codex: { file: '.codex/hooks.json', ignoreUnlessShared: true, matcher: 'Bash|apply_patch|mcp__.*' },
   goose: { file: '.agents/plugins/levanto-sage/hooks/hooks.json', ignore: '.agents/plugins/levanto-sage/', ignoreUnlessShared: true, matcher: '^(shell|write|edit)$|__' },

@@ -80,7 +80,7 @@ npx levanto hook install --agent claude-code   # or codex, goose, cursor, copilo
 
 | Agent | Writes | Checks |
 |---|---|---|
-| Claude Code, Claude Agent SDK | `.claude/settings.local.json` (`--shared`: `.claude/settings.json`) | `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|WebFetch\|mcp__.*` |
+| Claude Code, Claude Agent SDK | `.claude/settings.local.json` (`--shared`: `.claude/settings.json`) | `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|WebFetch\|Delete\|mcp__.*` |
 | Codex | `.codex/hooks.json` | `Bash\|apply_patch\|mcp__.*` |
 | Goose | `.agents/plugins/levanto-sage/` | `^(shell\|write\|edit)$\|__` |
 | Cursor | `.cursor/hooks.json` | `Shell\|Write\|Delete\|WebFetch\|MCP:.*` |
