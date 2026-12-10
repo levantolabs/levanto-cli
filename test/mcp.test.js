@@ -215,7 +215,7 @@ test('size errors name the right limit per tool', async () => {
   let r = await handleMessage(call('extract', { content: 'x', fields: { a: '' } }), ctx(m.fetchImpl));
   assert.match(r.result.content[0].text, /16K tokens per request.*extract_batch/);
   const d = await import('../src/mcp.js');
-  assert.ok(d.TOOLS[0].description.includes('32K tokens (128K on the Growth plan)'));
+  assert.ok(d.TOOLS[0].description.includes('32K tokens (128K with extended context, on Pro and up)'));
   assert.ok(d.TOOLS[2].description.includes('16K tokens per request'));
 });
 

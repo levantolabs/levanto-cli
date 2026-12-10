@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1 (2026-12-10)
+
+- MCP: the `decide` tools say 128K tokens of content come with extended context, on Pro and up (they said the Growth plan).
+- Bundles the Sage skill 1.0.12: limits per call (512 questions per batch, 64 on SystemOne and OpenAI Decisions, 32 per stream) and the 30-second time limit.
+
 ## 1.7.0 (2026-11-30)
 
 - `levanto hook` works in Cursor, GitHub Copilot CLI, Antigravity and Gemini CLI. It reads each one's conversation (Cursor's transcript, Copilot's session events, Antigravity's transcript, Gemini's chat record) and answers in its format. Copilot CLI, Antigravity and Gemini CLI ask you (`--deny` blocks instead); Cursor blocks, since its pre-tool hook can't ask.

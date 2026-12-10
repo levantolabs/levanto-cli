@@ -27,6 +27,7 @@
 - Optional: top-level `reasoning` applies to every question; `grounding` goes on each question.
 - `meta.usage` and `meta.latency_ms` cover the whole call.
 - Every kind can be batched, Sort included (its group's `content` is the list).
+- Up to 512 questions and 128K tokens per call, each group's content counted once; any number of groups. A larger call returns `400`: split it.
 
 ## Extraction: `POST /v1/extract/batch`
 
