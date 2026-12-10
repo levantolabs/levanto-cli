@@ -67,6 +67,7 @@ async def watch(lines):
 
 ## Limits and reconnects
 
+- Streaming is on Developer and up. On Free, `start` gets a fatal `error` frame with `code: "plan_upgrade_required"`, then close 1008.
 - An `append` past 16,384 tokens (text plus questions) is refused with `prompt_too_long`; the session stays open.
 - On `draining` (close code 1012), reconnect and `start` again with the full text in `content`.
 - 300 s without traffic closes the socket.

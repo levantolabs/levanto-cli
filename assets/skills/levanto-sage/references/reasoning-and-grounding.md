@@ -10,6 +10,8 @@ Top-level `reasoning` on `/decide` and `/decide/batch`:
 
 With `auto` or `on`, set client timeouts above 10 seconds.
 
+Reasoning is on Developer and up. On Free, `auto` runs without reasoning and `on` returns `403` `plan_upgrade_required`.
+
 ```json
 {"content": "Refund request: $180 order, bought 41 days ago, box unopened. Policy: refunds within 30 days; store credit up to 60 days if unopened.",
  "question": {"id": "refund_ok", "kind": "yesno", "instructions": "Should we issue a cash refund?"},

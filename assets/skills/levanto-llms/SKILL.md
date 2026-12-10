@@ -13,7 +13,7 @@ description: >-
 license: MIT
 metadata:
   author: levanto
-  version: "1.0.5"
+  version: "1.0.12"
 ---
 
 # Levanto LLMs
@@ -26,8 +26,9 @@ Before writing an LLM call, check whether the output is really text. If the code
 
 - Base URL: `https://api.levanto.ai/v1` (OpenAI clients), `https://api.levanto.ai` (Anthropic clients).
 - Key: `lv_live_...` from the `LEVANTO_API_KEY` environment variable, the same key as Sage. Never hardcode, log or commit it.
-- Timeouts: set one on every call (60 s is a good start; long generations need more). The router can pick a model that thinks before answering.
+- Timeouts: set one on every call (60 s is a good start; long generations need more). Stream calls that can take more than a minute. The router can pick a model that thinks before answering.
 - Model: `"auto"` lets the router pick per request. Or a model id from `GET /v1/models`, such as `deepseek/deepseek-v4-flash`.
+- Plan: LLMs and the router are in beta, on Starter and up. A plan without them gets `403` `plan_upgrade_required` on every call: tell the user to upgrade at https://platform.levanto.ai/billing.
 
 ```python
 import os
@@ -110,6 +111,7 @@ Levanto's own errors are `application/problem+json` with a `code`:
 | `400` | `unsupported_modality` | The named model can't take this input (e.g. images): use `"auto"` or another model |
 | `401` | `invalid_api_key` | Check `LEVANTO_API_KEY` |
 | `402` | `payment_required` | The plan's usage is used up |
+| `403` | `plan_upgrade_required` | The plan doesn't include LLMs: upgrade at https://platform.levanto.ai/billing. Don't retry |
 | `429` | `rate_limited` | Retry after `Retry-After` |
 | `502` | `provider_error` | Every model tried failed: retry later |
 | `503` | `no_supply` | No model available: retry after `Retry-After` |

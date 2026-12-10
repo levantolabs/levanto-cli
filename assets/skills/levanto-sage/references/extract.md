@@ -32,7 +32,7 @@
 
 ## Batch
 
-`POST /v1/extract/batch`: up to 64 `contents`, one `extract`. Each result is `{"ok": true, "values", "results"}` or `{"ok": false, "error"}`.
+`POST /v1/extract/batch`: up to 64 `contents` (fewer past 64 fields: a document counts once per 64 fields), one `extract`. Each result is `{"ok": true, "values", "results"}` or `{"ok": false, "error"}`.
 
 ## Limits
 

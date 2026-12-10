@@ -24,7 +24,7 @@ const REASONING = ['off', 'auto', 'on'];
 const FIELD_TYPES = ['text', 'integer', 'decimal', 'money', 'date', 'time', 'datetime', 'duration'];
 
 // What Sage reads at most, by tool, for the messages that explain an oversized file.
-const DECIDE_LIMIT = 'Sage reads up to 32K tokens of content (128K on the Growth plan)';
+const DECIDE_LIMIT = 'Sage reads up to 32K tokens of content (128K with extended context, on Pro and up)';
 const EXTRACT_LIMIT = 'extraction reads up to 16K tokens per request';
 
 const QUESTION_PROPS = {
@@ -168,7 +168,7 @@ export const TOOLS = [
 - scale: levels (2-26 whole numbers); returns expectation (fractional level) and confidence.
 - sort: items to order best first by the instructions; returns sorted item ids.
 - tags: which tags apply (1-120); each tag's applies is true, false or null.
-Put the rule in instructions and the facts in content (or file). Content: up to 32K tokens (128K on the Growth plan). null means not sure: never read it as "no".`,
+Put the rule in instructions and the facts in content (or file). Content: up to 32K tokens (128K with extended context, on Pro and up). null means not sure: never read it as "no".`,
     inputSchema: {
       type: 'object',
       properties: { ...QUESTION_PROPS, ...CONTENT_PROPS, reasoning: REASONING_PROP },
